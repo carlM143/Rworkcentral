@@ -48,7 +48,7 @@ const {
   canAccessAdminTimekeeping,
 } = useAuth()
 
-const { info } = useToast()
+const { info, success, warning } = useToast()
 
 const showImportModal = ref(false)
 
@@ -210,23 +210,51 @@ const closeImportModal = () => {
 const handleImportSuccess = async (
   result: AttendanceImportSummary,
 ) => {
-  closeImportModal()
+  const skipped = (result.invalid ?? 0) + (result.duplicates ?? 0)
+  const saved = (result.imported ?? 0) + (result.updated ?? 0)
 
-  if (!canView.value) return
+  // Keep the modal open when rows were skipped so its "Rows needing review"
+  // list (the backend's reason per row) stays visible.
+  if (!skipped) {
+    closeImportModal()
+  }
 
-  await fetchTimeLogs()
+  if (canView.value) {
+    await fetchTimeLogs()
+  }
 
-  if (error.value) {
-    info(
-      'Attendance Imported',
-      'Import completed, but the table could not be refreshed.',
+  const counts = [
+    `${result.imported ?? 0} imported`,
+    result.updated ? `${result.updated} updated` : '',
+    result.duplicates ? `${result.duplicates} duplicates skipped` : '',
+    result.invalid ? `${result.invalid} invalid` : '',
+  ].filter(Boolean).join(', ')
+
+  const refreshNote = error.value
+    ? ' The table could not be refreshed.'
+    : ''
+
+  if (!saved) {
+    warning(
+      'No Attendance Imported',
+      `${counts}. See "Rows needing review" in the import window for the reason per row.${refreshNote}`,
+      8000,
     )
     return
   }
 
-  info(
+  if (skipped) {
+    warning(
+      'Attendance Partially Imported',
+      `${counts}. Check "Rows needing review" for the skipped rows.${refreshNote}`,
+      8000,
+    )
+    return
+  }
+
+  success(
     'Attendance Import Completed',
-    `${result.imported} new records imported. The time logs table has been refreshed.`,
+    `${counts}.${refreshNote || ' The time logs table has been refreshed.'}`,
   )
 }
 

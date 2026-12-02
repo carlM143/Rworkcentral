@@ -137,7 +137,9 @@ const uploadCsv = async () => {
     result.value = response.data
 
     emit('imported', {
+      total: response.data.processed,
       imported: response.data.imported,
+      updated: response.data.updated,
       duplicates: response.data.duplicates,
       invalid: response.data.invalid,
     })
