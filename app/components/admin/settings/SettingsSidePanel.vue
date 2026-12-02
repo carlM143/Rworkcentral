@@ -11,7 +11,7 @@ import {
 import type {
   ConfigurationStatus,
   SecurityRoleSummary,
-} from '~/types/settings'
+} from '~/types/settings/settings'
 
 defineProps<{
   roles:

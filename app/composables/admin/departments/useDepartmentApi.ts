@@ -9,9 +9,16 @@ export interface DepartmentApiRecord {
   status: boolean | number
   positions_count?: number
   employments_count?: number
+  company?: {
+    id: number
+    company_name: string
+    status: boolean | number
+  } | null
 }
 
 export interface DepartmentPayload {
+  /** Required on create; on update only sent when moving to another company. */
+  company_id?: number
   department_name: string
   department_code: string
   status: boolean
@@ -26,11 +33,13 @@ export interface DepartmentApiResponse<T> {
 export const useDepartmentApi = () => {
   const { $api } = useNuxtApp()
 
-  const getDepartments = () => {
+  // Optional filter: ?company_id= (all companies when omitted)
+  const getDepartments = (params?: { company_id?: number }) => {
     return $api<DepartmentApiResponse<DepartmentApiRecord[]>>(
       '/admin/departments',
       {
         method: 'GET',
+        query: params?.company_id ? { company_id: params.company_id } : undefined,
       },
     )
   }

@@ -3,9 +3,16 @@ import {
   RotateCcw,
 } from 'lucide-vue-next'
 
-defineProps<{
+withDefaults(defineProps<{
   statusOptions: string[]
-}>()
+  companyOptions?: string[]
+}>(), {
+  companyOptions: () => [],
+})
+
+const company = defineModel<string>('company', {
+  default: '',
+})
 
 const search = defineModel<string>('search', {
   default: '',
@@ -28,7 +35,15 @@ defineEmits<{
         v-model="search"
         searchable
         clearable
-        placeholder="Search department name or code..."
+        placeholder="Search department, code or company..."
+      />
+    </div>
+
+    <div class="status-filter">
+      <AppSelect
+        v-model="company"
+        :options="companyOptions"
+        placeholder="All Companies"
       />
     </div>
 
@@ -57,6 +72,7 @@ defineEmits<{
 
   grid-template-columns:
     minmax(280px, 1fr)
+    220px
     220px
     auto;
 

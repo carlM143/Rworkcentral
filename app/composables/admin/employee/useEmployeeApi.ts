@@ -1,4 +1,4 @@
-import type { EmployeeForm } from '~/types/employee-form'
+import type { EmployeeForm, EmployeeFormOptions } from '~/types/employee-form'
 
 export interface EmployeeApiResponse {
   success: boolean
@@ -49,6 +49,7 @@ const buildEmployeePayload = (form: EmployeeForm): FormData => {
   appendText(payload, 'contact[residential_address]', form.address)
 
   appendText(payload, 'employment[employment_type_id]', form.employmentTypeId)
+  appendText(payload, 'employment[company_id]', form.companyId)
   appendText(payload, 'employment[location_id]', form.workLocationId)
   appendText(payload, 'employment[department_id]', form.departmentId)
   appendText(payload, 'employment[position_id]', form.positionId)
@@ -161,10 +162,27 @@ export const useEmployeeApi = () => {
   const deactivateEmployee = (id: number) => changeEmployeeStatus(id, 'deactivate')
   const reactivateEmployee = (id: number) => changeEmployeeStatus(id, 'reactivate')
 
+  /**
+   * Dropdowns for the Create / Edit Employee form:
+   * companies always, that company's locations + departments when companyId is given,
+   * and that department's positions when departmentId is given.
+   */
+  const getFormOptions = (params: { companyId?: number | null; departmentId?: number | null } = {}) => {
+    const query: Record<string, number> = {}
+    if (params.companyId) query.company_id = params.companyId
+    if (params.companyId && params.departmentId) query.department_id = params.departmentId
+
+    return $api<{ success: boolean; message: string; data: EmployeeFormOptions }>(
+      '/admin/employees/form-options',
+      { method: 'GET', query },
+    )
+  }
+
   return {
     loading,
     errors,
     buildEmployeePayload,
+    getFormOptions,
     createEmployee,
     deactivateEmployee,
     reactivateEmployee,

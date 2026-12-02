@@ -68,8 +68,13 @@ interface ApiEmployeeDocument {
   } | null
 }
 
+interface ApiCompanyRef {
+  id: number
+  company_name?: string | null
+}
+
 interface ApiEmployment {
-  location?: { location_name: string; city: string } | null
+  location?: { location_name: string; city: string; province?: string | null } | null
   id: number
   date_hired?: string | null
   employment_type?: {
@@ -77,7 +82,7 @@ interface ApiEmployment {
     type_name?: string | null
     employment_type?: string | null
   } | null
-  department?: { department_name?: string | null } | null
+  department?: { department_name?: string | null; company?: ApiCompanyRef | null } | null
   position?: { position?: string | null } | null
   work_schedule?: {
     schedule_name?: string | null
@@ -103,7 +108,8 @@ interface ApiEmployeeDetail {
   profile_photo?: string | null
   status: boolean | number | string
   updated_at?: string | null
-  department?: { department_name?: string | null } | null
+  // Loaded as department.company (the company comes from the department)
+  department?: { department_name?: string | null; company?: ApiCompanyRef | null } | null
   contact_information?: {
     email?: string | null
     mobile?: string | null
@@ -248,7 +254,12 @@ const mapEmployeeDetail = (record: ApiEmployeeDetail): Employee => {
       ? [schedule.schedule_name, schedule.schedule_code ? `(${schedule.schedule_code})` : '']
           .filter(Boolean).join(' ') || undefined
       : undefined,
-    workLocation: employment?.location ? `${employment.location.location_name} (${employment.location.city})` : undefined,
+    workLocation: employment?.location
+      ? `${employment.location.location_name} (${[employment.location.city, employment.location.province].filter(Boolean).join(', ')})`
+      : undefined,
+    company: record.department?.company?.company_name
+      ?? employment?.department?.company?.company_name
+      ?? undefined,
     // Missing WorkScheduleDay rows mean rest days. No legacy restday table.
     restDay: Array.isArray(days) ? restDays.join(', ') || 'None' : undefined,
     inactiveDate: !isActive ? dateOnly(record.updated_at) || undefined : undefined,
@@ -838,6 +849,14 @@ const handleCompensationHistory = () => {
               <span>
                 {{ employee.department }}
               </span>
+
+              <template v-if="employee.company">
+                <span class="meta-dot" />
+
+                <span>
+                  {{ employee.company }}
+                </span>
+              </template>
             </div>
           </div>
 
@@ -1105,6 +1124,26 @@ const handleCompensationHistory = () => {
 
               <div class="detail-item">
                 <span>
+                  Company
+                </span>
+
+                <strong>
+                  {{ valueOrFallback(employee.company) }}
+                </strong>
+              </div>
+
+              <div class="detail-item">
+                <span>
+                  Work Location
+                </span>
+
+                <strong>
+                  {{ valueOrFallback(employee.workLocation) }}
+                </strong>
+              </div>
+
+              <div class="detail-item">
+                <span>
                   Department
                 </span>
 
@@ -1255,6 +1294,26 @@ const handleCompensationHistory = () => {
             </div>
 
             <div class="status-panel">
+              <div class="status-row">
+                <span>
+                  Company
+                </span>
+
+                <strong>
+                  {{ valueOrFallback(employee.company) }}
+                </strong>
+              </div>
+
+              <div class="status-row">
+                <span>
+                  Work Location
+                </span>
+
+                <strong>
+                  {{ valueOrFallback(employee.workLocation) }}
+                </strong>
+              </div>
+
               <div class="status-row">
                 <span>
                   Department
@@ -1474,13 +1533,23 @@ const handleCompensationHistory = () => {
             </h3>
 
             <p>
-              Department, position and reporting structure.
+              Company, department, position and reporting structure.
             </p>
           </div>
         </div>
       </div>
 
       <div class="assignment-grid">
+
+        <div class="assignment-item">
+          <span>
+            Company
+          </span>
+
+          <strong>
+            {{ valueOrFallback(employee.company) }}
+          </strong>
+        </div>
 
         <div class="assignment-item">
           <span>

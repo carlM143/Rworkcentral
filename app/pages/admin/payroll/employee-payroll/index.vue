@@ -15,6 +15,10 @@ import { useEmployeePayroll } from '~/composables/admin/payroll/employee-payroll
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const { can } = useAuth()
+
+// Roles & Permissions › Payroll › Send Payslips (printing comes with View)
+const canSend = computed(() => can('payroll', 'payslip_sending.send'))
 
 const listApi = useEmployeePayroll()
 const payslipApi = usePayslip()
@@ -214,6 +218,7 @@ onBeforeUnmount(() => {
       description="Payroll records of every employee across pay periods. Open a finalized record to view or print the payslip."
     >
       <AppButton
+        v-if="canSend"
         :icon="Send"
         :disabled="!periodId || sending"
         :title="periodId ? 'Send finalized payslips of this pay period to employees' : 'Select a pay period first'"
@@ -349,7 +354,7 @@ onBeforeUnmount(() => {
           </td>
           <td class="text-right">
             <button
-              v-if="row.status === 'finalized'"
+              v-if="row.status === 'finalized' && canSend"
               type="button"
               class="view-btn"
               :disabled="sending"

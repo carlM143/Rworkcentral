@@ -47,8 +47,11 @@ const saving = ref(false)
 const error = ref('')
 const csvName = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
+// Default to all locations even when the page is filtered by a location:
+// national holidays apply everywhere. If the admin switches to "Selected locations",
+// the page's filtered location is pre-checked.
 const coverage = reactive({
-  applies_to: props.defaultLocationId ? 'specific_locations' : 'all_locations',
+  applies_to: 'all_locations',
   location_ids: props.defaultLocationId ? [Number(props.defaultLocationId)] : [] as number[],
 })
 
@@ -361,6 +364,10 @@ const submit = async () => {
           {{ location.location_name }} ({{ location.city }})
         </label>
       </div>
+      <p v-if="coverage.applies_to === 'specific_locations'" class="hint">
+        Regular and Special (national) holidays are always applied to <strong>all locations</strong>.
+        The selected locations only apply to Company and Local holidays.
+      </p>
 
       <p v-if="source === 'preset'" class="hint">
         Dates for Holy Week and National Heroes Day are computed for {{ year }}. Holidays set by yearly proclamation

@@ -10,10 +10,27 @@ import {
 
 import type {
   PayrollGroup,
+  PayrollGroupAction,
   PayrollGroupPayload,
 } from '~/types/payroll/payroll-groups/payrollGroup'
 
 const api = usePayrollGroup()
+const { can } = useAuth()
+
+// Roles & Permissions › Payroll › Payroll Groups / Payroll Group Employees
+const canCreateGroup = computed(() => can('payroll', 'payroll_groups.create'))
+const canManageEmployees = computed(() =>
+  can('payroll', 'group_employees.view') || can('payroll', 'group_employees.create'),
+)
+
+const allowedActions = computed<PayrollGroupAction[]>(() => {
+  const actions: PayrollGroupAction[] = []
+  if (can('payroll', 'payroll_groups.view')) actions.push('view')
+  if (can('payroll', 'payroll_groups.edit')) actions.push('edit')
+  if (canManageEmployees.value) actions.push('employees')
+  if (can('payroll', 'payroll_groups.delete')) actions.push('delete')
+  return actions
+})
 
 const {
   groups,
@@ -226,6 +243,7 @@ watch(successMessage, (value) => {
       description="Organize employees by payroll frequency and manage group assignments."
     >
       <AppButton
+        v-if="canCreateGroup"
         :icon="Plus"
         @click="openCreate"
       >
@@ -293,6 +311,7 @@ watch(successMessage, (value) => {
       :showing-to="showingTo"
       :total-items="filteredGroups.length"
       :total-pages="totalPages"
+      :allowed-actions="allowedActions"
       @action="handleAction"
     />
 
@@ -311,6 +330,7 @@ watch(successMessage, (value) => {
     <PayrollGroupDetailsModal
       :open="showDetails"
       :group="selectedGroup"
+      :can-manage-employees="canManageEmployees"
       @close="showDetails = false"
       @employees="group => {
         showDetails = false

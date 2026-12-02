@@ -1,3 +1,5 @@
+import type { PayrollPeriodAccountability } from '~/types/payroll/payroll-periods/payrollPeriod'
+
 export type ReadinessStatus = 'ready' | 'warning' | 'blocked'
 export type ReadinessSeverity = 'blocker' | 'warning'
 export type PeriodStatus = 'draft' | 'open' | 'processing' | 'closed'
@@ -96,6 +98,7 @@ export interface ReadinessPeriod {
   cutoff_end: string
   payment_date: string | null
   status: string
+  accountability?: PayrollPeriodAccountability
 }
 
 export interface PayrollReadinessResult {

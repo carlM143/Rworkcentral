@@ -1,5 +1,6 @@
 import type {
   PayrollPeriod,
+  PayrollPeriodActivityResult,
   PayrollPeriodPayload,
 } from '~/types/payroll/payroll-periods/payrollPeriod'
 
@@ -142,6 +143,12 @@ export const usePayrollPeriod = () => {
     return response.data
   }
 
+  // Who created, opened, generated and finalized the period, plus its full history
+  const fetchActivity = async (id: number) => {
+    const response = await request<ApiResponse<PayrollPeriodActivityResult>>(`/${id}/activity`)
+    return response.data
+  }
+
   const createPeriod = async (payload: PayrollPeriodPayload) => {
     saving.value = true
 
@@ -199,6 +206,7 @@ export const usePayrollPeriod = () => {
 
     fetchPeriods,
     fetchPeriod,
+    fetchActivity,
     createPeriod,
     updatePeriod,
     deletePeriod,

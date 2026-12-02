@@ -86,7 +86,6 @@ const getInitials = (
             <th>Department</th>
             <th>Status</th>
             <th>2FA</th>
-            <th>Last Login</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -100,23 +99,10 @@ const getInitials = (
             <td>
               <div class="user-cell">
 
-                <div class="user-avatar">
-                  {{
-                    getInitials(
-                      user.name,
-                    )
-                  }}
-                </div>
-
                 <div>
                   <strong>
                     {{ user.name }}
                   </strong>
-
-                  <span>
-                    {{ user.email }}
-                  </span>
-
                   <small
                     v-if="
                       user.employeeNumber
@@ -175,14 +161,6 @@ const getInitials = (
                 </span>
 
               </div>
-            </td>
-
-            <td>
-              {{
-                formatLogin(
-                  user.lastLogin,
-                )
-              }}
             </td>
 
             <td>

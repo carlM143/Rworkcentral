@@ -5,7 +5,7 @@ import {
 
 import type {
   SettingsModule,
-} from '~/types/settings'
+} from '~/types/settings/settings'
 
 import { computed } from 'vue'
 import { accessForPath } from '~/utils/adminAccess'
@@ -51,6 +51,7 @@ const handleOpenModule = (
 
   // Cards that have their own settings page.
   const settingsPages = [
+    '/admin/settings/locations',
     '/admin/settings/company',
     '/admin/settings/qr-generation',
     '/admin/settings/approvals',

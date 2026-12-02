@@ -6,6 +6,7 @@ import EmployeePayPeriodTable from '~/components/admin/payroll/payroll-periods/E
 import EmployeePayPeriodFormModal from '~/components/admin/payroll/payroll-periods/EmployeePayPeriodFormModal.vue'
 import type {
   PayrollPeriod,
+  PayrollPeriodAction,
   PayrollPeriodFormData,
   PayrollPeriodFormValue,
   PayrollPeriodPayload,
@@ -13,6 +14,14 @@ import type {
 
 const router = useRouter()
 const { success, error: showError } = useToast()
+const { can } = useAuth()
+
+// Roles & Permissions › Payroll › Pay Periods
+const canCreatePeriod = computed(() => can('payroll', 'pay_periods.create'))
+const canExportPeriods = computed(() => can('payroll', 'pay_periods.export'))
+const allowedActions = computed<PayrollPeriodAction[]>(() =>
+  (['view', 'edit', 'delete'] as const).filter(action => can('payroll', `pay_periods.${action}`)),
+)
 
 const api = usePayrollPeriod()
 const { periods, stats, years, loading, saving, error: loadError } = api
@@ -231,11 +240,11 @@ const handleExport = () => {
       description="Create and manage company payroll cutoff schedules, payment dates and payroll periods."
     >
       <div class="header-actions">
-        <AppButton variant="secondary" :icon="Download" @click="handleExport">
+        <AppButton v-if="canExportPeriods" variant="secondary" :icon="Download" @click="handleExport">
           Export
         </AppButton>
 
-        <AppButton :icon="Plus" @click="handleCreate">
+        <AppButton v-if="canCreatePeriod" :icon="Plus" @click="handleCreate">
           Create Payroll Period
         </AppButton>
       </div>
@@ -268,6 +277,7 @@ const handleExport = () => {
       <EmployeePayPeriodTable
         :periods="paginatedPeriods"
         :loading="loading"
+        :allowed-actions="allowedActions"
         @view="handleView"
         @edit="handleEdit"
         @delete="handleDelete"
@@ -332,6 +342,15 @@ const handleExport = () => {
               <span>Status</span>
               <StatusBadge :status="viewingPeriod.status" />
             </div>
+
+            <div class="details-accountability">
+              <span class="details-section-title">Accountability</span>
+              <PayrollPeriodAccountability
+                compact
+                :period-id="viewingPeriod.id"
+                :accountability="viewingPeriod.accountability"
+              />
+            </div>
           </div>
 
           <div class="details-footer">
@@ -364,6 +383,9 @@ const handleExport = () => {
 .details-body{padding:10px 19px}
 .detail-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:1px solid var(--border-soft)}
 .detail-row:last-child{border-bottom:0}
+.details-body{max-height:min(70vh,640px);overflow-y:auto}
+.details-accountability{display:grid;gap:10px;padding:14px 0 6px}
+.details-section-title{color:var(--text-muted);font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .detail-row span{color:var(--text-muted);font-size:10px}
 .detail-row strong{color:var(--text-primary);font-size:11px;font-weight:650;text-align:right}
 .details-footer{display:flex;justify-content:flex-end;padding:13px 19px;border-top:1px solid var(--border-soft)}

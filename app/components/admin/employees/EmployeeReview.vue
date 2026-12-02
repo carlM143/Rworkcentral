@@ -161,6 +161,14 @@ const finalDescription = computed(() => {
 
         <div class="summary-items">
           <div class="summary-item">
+            <span>Company</span>
+
+            <strong>
+              {{ displayValue(form.company) }}
+            </strong>
+          </div>
+
+          <div class="summary-item">
             <span>Department</span>
 
             <strong>
@@ -325,6 +333,13 @@ const finalDescription = computed(() => {
               <span>Date Hired</span>
               <strong>
                 {{ displayValue(form.dateHired) }}
+              </strong>
+            </div>
+
+            <div class="detail-item">
+              <span>Company</span>
+              <strong>
+                {{ displayValue(form.company) }}
               </strong>
             </div>
 

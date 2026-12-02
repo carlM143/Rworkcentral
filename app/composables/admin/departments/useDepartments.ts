@@ -13,6 +13,7 @@ export const useDepartments = () => {
   // FILTERS
   const search = ref('')
   const status = ref('')
+  const company = ref('')
 
   // PAGINATION
   const currentPage = ref(1)
@@ -30,6 +31,7 @@ export const useDepartments = () => {
   const mapDepartment = (item: DepartmentApiRecord): Department => ({
     id: item.id,
     companyId: item.company_id,
+    companyName: item.company?.company_name ?? '—',
     code: item.department_code,
     name: item.department_name,
     status: item.status === true || item.status === 1 ? 'Active' : 'Inactive',
@@ -60,16 +62,23 @@ export const useDepartments = () => {
   }
 
   // PREPARE REQUEST PAYLOAD
-  const buildPayload = (form: DepartmentFormData): DepartmentPayload => {
+  const buildPayload = (form: DepartmentFormData, id?: number): DepartmentPayload => {
     const name = form.name.trim()
     const code = form.code.trim().toUpperCase()
 
+    if (!form.companyId) throw new Error('Company is required.')
     if (!name) throw new Error('Department name is required.')
     if (!code) throw new Error('Department code is required.')
     if (name.length > 255) throw new Error('Department name must not exceed 255 characters.')
     if (code.length > 20) throw new Error('Department code must not exceed 20 characters.')
 
+    // The API only accepts active companies. On edit, send company_id only when it
+    // changes, so a department under a now-inactive company can still be updated.
+    const currentCompanyId = id === undefined ? undefined : getDepartmentById(id)?.companyId
+    const companyChanged = id === undefined || currentCompanyId !== form.companyId
+
     return {
+      ...(companyChanged ? { company_id: form.companyId } : {}),
       department_name: name,
       department_code: code,
       status: form.status === 'Active',
@@ -80,7 +89,7 @@ export const useDepartments = () => {
   const saveDepartment = async (form: DepartmentFormData, id?: number) => {
     if (saving.value) throw new Error('Another department request is already in progress.')
 
-    const payload = buildPayload(form)
+    const payload = buildPayload(form, id)
     saving.value = true
 
     try {
@@ -121,9 +130,10 @@ export const useDepartments = () => {
     const keyword = search.value.trim().toLowerCase()
 
     return departments.value.filter(department => {
-      const matchesSearch = !keyword || department.name.toLowerCase().includes(keyword) || department.code.toLowerCase().includes(keyword)
+      const matchesSearch = !keyword || department.name.toLowerCase().includes(keyword) || department.code.toLowerCase().includes(keyword) || department.companyName.toLowerCase().includes(keyword)
       const matchesStatus = !status.value || department.status === status.value
-      return matchesSearch && matchesStatus
+      const matchesCompany = !company.value || department.companyName === company.value
+      return matchesSearch && matchesStatus && matchesCompany
     })
   })
 
@@ -163,15 +173,23 @@ export const useDepartments = () => {
 
   const statusOptions = ['Active', 'Inactive']
 
+  // Companies that have departments (for the company filter)
+  const companyOptions = computed(() =>
+    [...new Set(departments.value.map(department => department.companyName))]
+      .filter(name => name !== '—')
+      .sort((a, b) => a.localeCompare(b)),
+  )
+
   // RESET FILTERS
   const resetFilters = () => {
     search.value = ''
     status.value = ''
+    company.value = ''
     currentPage.value = 1
   }
 
   // WATCH FILTERS
-  watch([search, status], () => { currentPage.value = 1 })
+  watch([search, status, company], () => { currentPage.value = 1 })
   watch(totalPages, pages => { if (currentPage.value > pages) currentPage.value = pages })
 
   return {
@@ -181,6 +199,8 @@ export const useDepartments = () => {
     errorMessage,
     search,
     status,
+    company,
+    companyOptions,
     currentPage,
     perPage,
     filteredDepartments,

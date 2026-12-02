@@ -9,11 +9,12 @@ import {
   QrCode,
   Settings2,
   ArrowRight,
+  MapPin,
 } from 'lucide-vue-next'
 
 import type {
   SettingsModule,
-} from '~/types/settings'
+} from '~/types/settings/settings'
 
 defineProps<{
   modules: SettingsModule[]
@@ -30,6 +31,9 @@ const iconFor = (
   category: string,
 ) => {
   switch (category) {
+    case 'Location':
+      return MapPin
+
     case 'Company':
       return Building2
 

@@ -26,6 +26,13 @@ import { usePayrollPeriod } from '~/composables/admin/payroll/payroll-periods/us
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const { can } = useAuth()
+
+// Roles & Permissions › Payroll › Individual Payroll
+const canCreate = computed(() => can('payroll', 'individual_payroll.create'))
+// Deleting drafts comes with Create (it undoes a generate); printing comes with View
+const canDelete = canCreate
+const canSend = computed(() => can('payroll', 'payslip_sending.send'))
 
 const api = useIndividualPayroll()
 const payslipApi = usePayslip()
@@ -186,6 +193,7 @@ const stats = computed(() => {
     >
       <div class="header-actions">
         <AppButton
+          v-if="canCreate"
           :icon="Plus"
           @click="openGenerate"
         >
@@ -272,6 +280,8 @@ const stats = computed(() => {
       :loading="loading"
       :sending="false"
       :deleting="deleting"
+      :can-delete="canDelete"
+      :can-send="canSend"
       @view="openPayslip"
       @send="sendRow"
       @delete="handleDelete"

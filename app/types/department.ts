@@ -3,6 +3,7 @@ export type DepartmentStatus = 'Active' | 'Inactive'
 export interface Department {
   id: number
   companyId: number
+  companyName: string
   code: string
   name: string
   status: DepartmentStatus
@@ -17,6 +18,8 @@ export interface Department {
 }
 
 export interface DepartmentFormData {
+  /** Company the department belongs to (required by the API). */
+  companyId: number | null
   name: string
   code: string
   status: DepartmentStatus

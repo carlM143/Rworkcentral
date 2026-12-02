@@ -16,7 +16,8 @@ import {
   X,
 } from 'lucide-vue-next'
 
-import { useCompanyApi, type CompanyRecord } from '~/composables/admin/useCompanyApi'
+import { useCompanyApi } from '~/composables/admin/settings/useCompanyApi'
+import type { CompanyRecord } from '~/types/settings/company'
 
 // =====================================================
 // TYPES

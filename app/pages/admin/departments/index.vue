@@ -3,12 +3,42 @@
 import { Plus, Download, X, Building2, FileSpreadsheet, FileText, Table2, Save } from 'lucide-vue-next'
 import type { Department, DepartmentFormData } from '~/types/department'
 import { useDepartments } from '~/composables/admin/departments/useDepartments'
+import { useCompanyApi } from '~/composables/admin/settings/useCompanyApi'
+import type { CompanyRecord } from '~/types/settings/company'
 
 const {
-  search, status, currentPage, paginatedDepartments, filteredDepartments,
+  search, status, company, companyOptions, currentPage, paginatedDepartments, filteredDepartments,
   totalPages, showingFrom, showingTo, stats, statusOptions, loading, saving,
   errorMessage, loadDepartments, saveDepartment, removeDepartment, resetFilters,
 } = useDepartments()
+
+// COMPANIES (dropdown) - the API only accepts active companies
+const companyApi = useCompanyApi()
+const activeCompanies = ref<CompanyRecord[]>([])
+const companiesLoading = ref(false)
+
+const loadCompanies = async () => {
+  companiesLoading.value = true
+  try {
+    const response = await companyApi.getCompanies({ status: 'active' })
+    activeCompanies.value = response.data ?? []
+  } catch {
+    activeCompanies.value = []
+  } finally {
+    companiesLoading.value = false
+  }
+}
+
+// When editing a department whose company is now inactive, keep it selectable
+// so the form still shows it (it is not re-sent unless changed).
+const editingCompany = ref<{ id: number; name: string } | null>(null)
+const companySelectOptions = computed(() => {
+  const options = activeCompanies.value.map(item => ({ id: item.id, name: item.company_name }))
+  if (editingCompany.value && !options.some(option => option.id === editingCompany.value!.id)) {
+    options.push({ id: editingCompany.value.id, name: `${editingCompany.value.name} (inactive)` })
+  }
+  return options
+})
 
 const { success, error: showError } = useToast()
 type ExportFormat = 'excel' | 'pdf' | 'csv'
@@ -18,7 +48,7 @@ const showExportModal = ref(false)
 const selectedExportFormat = ref<ExportFormat>('excel')
 const editingId = ref<number | null>(null)
 const formError = ref('')
-const form = reactive<DepartmentFormData>({ name: '', code: '', status: 'Active' })
+const form = reactive<DepartmentFormData>({ companyId: null, name: '', code: '', status: 'Active' })
 
 const exportFormats = [
   { value: 'excel' as const, label: 'Excel', description: 'Best for HR department reports and analysis.', icon: FileSpreadsheet },
@@ -45,16 +75,21 @@ const refreshDepartments = async () => {
 // ADD DEPARTMENT
 const openAdd = () => {
   editingId.value = null
+  editingCompany.value = null
   formError.value = ''
-  Object.assign(form, { name: '', code: '', status: 'Active' })
+  // Pre-select when there is only one company
+  const onlyCompany = activeCompanies.value.length === 1 ? activeCompanies.value[0]!.id : null
+  Object.assign(form, { companyId: onlyCompany, name: '', code: '', status: 'Active' })
   showDepartmentModal.value = true
+  if (!activeCompanies.value.length) loadCompanies()
 }
 
 // EDIT DEPARTMENT
 const openEdit = (item: Department) => {
   editingId.value = item.id
+  editingCompany.value = { id: item.companyId, name: item.companyName }
   formError.value = ''
-  Object.assign(form, { name: item.name, code: item.code, status: item.status })
+  Object.assign(form, { companyId: item.companyId, name: item.name, code: item.code, status: item.status })
   showDepartmentModal.value = true
 }
 
@@ -110,6 +145,7 @@ const onEscape = (event: KeyboardEvent) => {
 onMounted(() => {
   window.addEventListener('keydown', onEscape)
   refreshDepartments()
+  loadCompanies()
 })
 
 onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
@@ -140,7 +176,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
     <DepartmentFilters
       v-model:search="search"
       v-model:status="status"
+      v-model:company="company"
       :status-options="statusOptions"
+      :company-options="companyOptions"
       @reset="resetFilters"
     />
 
@@ -175,6 +213,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
                 <h3 class="dept-section-label"><Building2 :size="15" /> Department Information</h3>
 
                 <div class="dept-form-grid">
+                  <div class="dept-field full">
+                    <label for="dept-company">Company <span>*</span></label>
+                    <select id="dept-company" v-model="form.companyId" required :disabled="companiesLoading">
+                      <option :value="null" disabled>
+                        {{ companiesLoading ? 'Loading companies...' : companySelectOptions.length ? 'Select company' : 'No active companies — add one in Settings › Company Information' }}
+                      </option>
+                      <option v-for="option in companySelectOptions" :key="option.id" :value="option.id">
+                        {{ option.name }}
+                      </option>
+                    </select>
+                  </div>
+
                   <div class="dept-field">
                     <label for="dept-name">Department Name <span>*</span></label>
                     <input id="dept-name" v-model.trim="form.name" required maxlength="255" placeholder="e.g. Human Resources" />
@@ -198,7 +248,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
 
                 <div class="dept-notice">
                   <strong>Database Record</strong>
-                  <p>Department information will be saved to the RWorkCentral Laravel database. Company and creator are assigned automatically by the backend.</p>
+                  <p>Department information will be saved to the RWorkCentral Laravel database. Department name and code must be unique within the selected company. The creator is assigned automatically by the backend.</p>
                 </div>
               </div>
 

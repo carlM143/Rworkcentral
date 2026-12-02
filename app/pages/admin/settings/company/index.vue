@@ -12,19 +12,64 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   Users,
   X,
 } from 'lucide-vue-next'
 
-import { useCompanyApi, type CompanyPayload, type CompanyRecord } from '~/composables/admin/useCompanyApi'
+import { useCompanyApi } from '~/composables/admin/settings/useCompanyApi'
+import type { CompanyPayload, CompanyRecord } from '~/types/settings/company'
+import { useLocationApi } from '~/composables/admin/settings/useLocationApi'
+import type { LocationOption } from '~/types/settings/location'
 
 definePageMeta({ layout: 'admin' })
 
 const router = useRouter()
 const { success, error: toastError } = useToast()
 const companyApi = useCompanyApi()
+const locationApi = useLocationApi()
+
+// LOCATION DROPDOWN (Add Company) - from the locations table
+const locationOptions = ref<LocationOption[]>([])
+const locationOptionsLoading = ref(false)
+const pickedLocationIds = ref<number[]>([])
+const locationToAdd = ref<number | ''>('')
+
+const loadLocationOptions = async () => {
+  locationOptionsLoading.value = true
+  try {
+    const res = await locationApi.getLocationOptions()
+    locationOptions.value = res.data ?? []
+  } catch {
+    locationOptions.value = []
+  } finally {
+    locationOptionsLoading.value = false
+  }
+}
+
+const pickedLocations = computed(() =>
+  pickedLocationIds.value
+    .map(id => locationOptions.value.find(option => option.id === id))
+    .filter((option): option is LocationOption => !!option),
+)
+
+const availableLocationOptions = computed(() =>
+  locationOptions.value.filter(option => !pickedLocationIds.value.includes(option.id)),
+)
+
+const pickLocation = () => {
+  if (locationToAdd.value === '') return
+  if (!pickedLocationIds.value.includes(locationToAdd.value)) {
+    pickedLocationIds.value = [...pickedLocationIds.value, locationToAdd.value]
+  }
+  locationToAdd.value = ''
+}
+
+const unpickLocation = (id: number) => {
+  pickedLocationIds.value = pickedLocationIds.value.filter(item => item !== id)
+}
 
 // STATE
 const companies = ref<CompanyRecord[]>([])
@@ -51,6 +96,22 @@ const form = reactive<CompanyPayload>({
 })
 const existingLocations = ref<NonNullable<CompanyRecord['locations']>>([])
 const newLocation = () => ({ location_name: '', city: '', province: '' })
+
+// Saved locations marked for removal (deleted on Save; can be undone before saving)
+const removedLocationIds = ref<number[]>([])
+const isRemoved = (id?: number) => id !== undefined && removedLocationIds.value.includes(id)
+const keptExistingLocations = computed(() =>
+  existingLocations.value.filter(location => !isRemoved(location.id)),
+)
+const toggleRemoveLocation = (id?: number) => {
+  if (id === undefined) return
+  removedLocationIds.value = isRemoved(id)
+    ? removedLocationIds.value.filter(item => item !== id)
+    : [...removedLocationIds.value, id]
+}
+const remainingLocationCount = computed(() =>
+  keptExistingLocations.value.length + form.locations.length,
+)
 const displayLocations = (company: CompanyRecord) => {
   const locations = company.locations ?? []
   return [
@@ -175,12 +236,17 @@ const openAddModal = () => {
   closeActions()
   editingId.value = null
   form.company_name = ''
-  form.locations = [newLocation()]
+  // Locations are picked from the dropdown; typing a new one is optional
+  form.locations = []
   existingLocations.value = []
+  removedLocationIds.value = []
+  pickedLocationIds.value = []
+  locationToAdd.value = ''
   form.status = true
   errorMessage.value = ''
   successMessage.value = ''
   modalOpen.value = true
+  loadLocationOptions()
 }
 
 const openEditModal = (record: CompanyRecord) => {
@@ -194,6 +260,7 @@ const openEditModal = (record: CompanyRecord) => {
     city: loc.city ?? '',
     province: loc.province ?? '',
   }))
+  removedLocationIds.value = []
   form.status = record.status ?? true
   errorMessage.value = ''
   successMessage.value = ''
@@ -214,6 +281,8 @@ const closeModal = () => {
   editingId.value = null
   form.company_name = ''
   form.locations = []
+  removedLocationIds.value = []
+  pickedLocationIds.value = []
 }
 
 const handleSave = async () => {
@@ -222,11 +291,15 @@ const handleSave = async () => {
     return
   }
 
-  if (editingId.value === null && !form.locations.length) {
-    errorMessage.value = 'Add at least one location.'
+  if (editingId.value === null && !pickedLocationIds.value.length && !form.locations.length) {
+    errorMessage.value = 'Select at least one location or add a new one.'
     return
   }
-  if (existingLocations.value.some(location => !location.location_name.trim() || !location.city.trim())) {
+  if (editingId.value !== null && remainingLocationCount.value < 1) {
+    errorMessage.value = 'A company must keep at least one location.'
+    return
+  }
+  if (keptExistingLocations.value.some(location => !location.location_name.trim() || !location.city.trim())) {
     errorMessage.value = 'Enter a name and city for each existing location.'
     return
   }
@@ -240,10 +313,10 @@ const handleSave = async () => {
   successMessage.value = ''
 
   try {
-    const payload = {
+    const payload: CompanyPayload = {
       company_name: form.company_name.trim(),
       locations: [
-        ...existingLocations.value.map(location => ({
+        ...keptExistingLocations.value.map(location => ({
           id: location.id,
           location_name: location.location_name.trim(),
           city: location.city.trim(),
@@ -256,6 +329,15 @@ const handleSave = async () => {
         })),
       ],
       status: form.status,
+    }
+
+    if (editingId.value !== null && removedLocationIds.value.length) {
+      payload.removed_location_ids = [...removedLocationIds.value]
+    }
+
+    // Create: locations picked from the dropdown (the backend copies them to the new company)
+    if (editingId.value === null && pickedLocationIds.value.length) {
+      payload.location_ids = [...pickedLocationIds.value]
     }
 
     if (editingId.value !== null) {
@@ -350,12 +432,12 @@ onUnmounted(() => {
         </div>
 
         <h1>Company Information</h1>
-        <p>Manage company information and its locations.</p>
+        <p>Manage the companies under your organization and their locations. Departments are assigned to one of these companies.</p>
       </div>
 
       <div class="cw-header-actions">
         <button
-          v-if="!loading && companies.length === 0 && !errorMessage"
+          v-if="!loading"
           type="button"
           class="cw-btn cw-primary"
           @click="openAddModal"
@@ -426,9 +508,6 @@ onUnmounted(() => {
             <tr>
               <th scope="col">Company Name</th>
               <th scope="col">Headquarters / Location</th>
-              <th scope="col">Departments</th>
-              <th scope="col">Assigned Workforce</th>
-              <th scope="col">Payroll Periods</th>
               <th scope="col">Status</th>
               <th scope="col" class="cw-actions-heading">Actions</th>
             </tr>
@@ -438,12 +517,9 @@ onUnmounted(() => {
             <tr v-for="item in visibleRows" :key="item.id">
               <td>
                 <div class="company-name-cell">
-                  <div class="company-icon-box">
-                    <Building2 :size="16" />
-                  </div>
                   <div>
                     <strong class="company-name-title">{{ item.company_name }}</strong>
-                    <small v-if="item.admin?.name" class="company-admin-sub">Owner: {{ item.admin.name }}</small>
+              
                   </div>
                 </div>
               </td>
@@ -458,24 +534,6 @@ onUnmounted(() => {
                 </div>
               </td>
 
-              <td>
-                <span class="count-badge">
-                  {{ item.departments_count ?? 0 }} departments
-                </span>
-              </td>
-
-              <td>
-                <div class="workforce-cell">
-                  <Users :size="14" class="loc-icon" />
-                  <span>{{ item.employees_count ?? 0 }} staff</span>
-                </div>
-              </td>
-
-              <td>
-                <span class="count-badge">
-                  {{ item.payroll_periods_count ?? 0 }} cutoffs
-                </span>
-              </td>
 
               <td>
                 <span
@@ -613,15 +671,19 @@ onUnmounted(() => {
               <div v-if="editingId !== null" class="full-col cw-loc-section">
                 <div class="cw-loc-section-head">
                   <strong>Existing locations</strong>
-                  <span>Edit the name, city, or province of any saved location below.</span>
+                  <span>Edit or remove saved locations. Removals are applied when you save. Locations still assigned to employees, holidays or calendar events cannot be removed.</span>
                 </div>
                 <p v-if="!existingLocations.length" class="cw-loc-empty">No separate locations saved yet.</p>
                 <div
                   v-for="(location, idx) in existingLocations"
                   :key="location.id ?? idx"
                   class="cw-loc-card"
+                  :class="{ 'is-removed': isRemoved(location.id) }"
                 >
-                  <div class="cw-loc-grid">
+                  <p v-if="isRemoved(location.id)" class="cw-loc-removed-note">
+                    <strong>{{ location.location_name || 'This location' }}</strong> will be removed when you save.
+                  </p>
+                  <div v-else class="cw-loc-grid">
                     <label>
                       <span>Location name <b>*</b></span>
                       <input
@@ -652,12 +714,71 @@ onUnmounted(() => {
                       />
                     </label>
                   </div>
+                  <div class="cw-loc-card-actions">
+                    <button
+                      type="button"
+                      class="cw-btn cw-outline cw-btn-sm"
+                      :class="{ 'cw-btn-danger': !isRemoved(location.id) }"
+                      :disabled="saving || (!isRemoved(location.id) && remainingLocationCount <= 1)"
+                      :title="!isRemoved(location.id) && remainingLocationCount <= 1 ? 'A company must keep at least one location.' : undefined"
+                      @click="toggleRemoveLocation(location.id)"
+                    >
+                      <RotateCcw v-if="isRemoved(location.id)" :size="13" />
+                      <Trash2 v-else :size="13" />
+                      <span>{{ isRemoved(location.id) ? 'Undo remove' : 'Remove location' }}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="editingId === null" class="full-col cw-loc-section">
+                <div class="cw-loc-section-head">
+                  <strong>Locations <b class="cw-required">*</b></strong>
+                  <span>Pick from the Locations list. Each company gets its own copy, so the original stays with its company.</span>
+                </div>
+
+                <div class="cw-loc-picker">
+                  <select
+                    v-model="locationToAdd"
+                    :disabled="saving || locationOptionsLoading || !availableLocationOptions.length"
+                    aria-label="Select a location"
+                    @change="pickLocation"
+                  >
+                    <option value="">
+                      {{
+                        locationOptionsLoading
+                          ? 'Loading locations...'
+                          : availableLocationOptions.length
+                            ? 'Select a location to add'
+                            : locationOptions.length ? 'All locations selected' : 'No locations yet — add a new one below'
+                      }}
+                    </option>
+                    <option v-for="option in availableLocationOptions" :key="option.id" :value="option.id">
+                      {{ option.label }}{{ option.companies.length ? ` — used by ${option.companies.join(', ')}` : '' }}
+                    </option>
+                  </select>
+                </div>
+
+                <div v-if="pickedLocations.length" class="cw-loc-chips">
+                  <span v-for="option in pickedLocations" :key="option.id" class="cw-loc-chip">
+                    <MapPin :size="13" />
+                    {{ option.label }}
+                    <button
+                      type="button"
+                      :disabled="saving"
+                      :aria-label="`Remove ${option.label}`"
+                      @click="unpickLocation(option.id)"
+                    >
+                      <X :size="12" />
+                    </button>
+                  </span>
                 </div>
               </div>
 
               <div v-if="form.locations.length" class="full-col cw-loc-section">
                 <div class="cw-loc-section-head">
-                  <strong>{{ editingId === null ? 'Company locations' : 'New locations to add' }}</strong>
+                  <strong>New locations to add</strong>
+                  <span v-if="editingId === null">For places that are not in the list yet.</span>
                 </div>
                 <div
                   v-for="(location, index) in form.locations"
@@ -716,7 +837,7 @@ onUnmounted(() => {
                 @click="form.locations.push(newLocation())"
               >
                 <Plus :size="15" />
-                <span>Add location</span>
+                <span>{{ editingId === null ? 'Add a new location (not in the list)' : 'Add location' }}</span>
               </button>
 
               <label class="full-col">
@@ -748,7 +869,7 @@ onUnmounted(() => {
         <div class="cw-confirm" role="dialog" aria-modal="true" aria-label="Delete confirmation">
           <h2>Delete this company?</h2>
           <p>
-            This will permanently remove the company entity from the database. Note that companies with existing departments or employees cannot be deleted.
+            This will permanently remove the company from the database. A company that still has locations, departments, payroll periods or contribution settings cannot be deleted.
           </p>
 
           <div class="cw-modal-footer">
@@ -1382,6 +1503,91 @@ onUnmounted(() => {
 .cw-btn-sm {
   padding: 7px 11px;
   font-size: 11px;
+}
+
+.cw-btn-sm:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cw-btn-danger {
+  color: #ef4444 !important;
+}
+
+.cw-btn-danger:hover:not(:disabled) {
+  border-color: #ef4444 !important;
+  background: rgba(239, 68, 68, 0.08) !important;
+}
+
+.cw-required {
+  color: #ef4444;
+}
+
+.cw-loc-picker select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px;
+  border: 1px solid var(--border, #e6eaf0);
+  border-radius: 8px;
+  outline: none;
+  background: var(--bg-card-soft, #f8fafc);
+  color: var(--text-primary, #172033);
+  font-size: 12px;
+  color-scheme: light dark;
+}
+
+.cw-loc-picker select:focus {
+  border-color: #246bfd;
+}
+
+.cw-loc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cw-loc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid rgba(36, 107, 253, 0.35);
+  border-radius: 999px;
+  background: rgba(36, 107, 253, 0.08);
+  color: var(--text-primary, #172033);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cw-loc-chip > svg {
+  color: #246bfd;
+}
+
+.cw-loc-chip button {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary, #667085);
+  cursor: pointer;
+}
+
+.cw-loc-chip button:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+
+.cw-loc-card.is-removed {
+  border-style: dashed;
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.cw-loc-removed-note {
+  margin: 0 !important;
+  color: #ef4444 !important;
+  font-size: 12px;
 }
 
 @media (max-width: 640px) {

@@ -4,6 +4,7 @@ export type ConfigurationStatus =
   | 'Not Configured'
 
 export type SettingsCategory =
+  | 'Location'
   | 'Company'
   | 'Users'
   | 'Timekeeping'

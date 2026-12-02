@@ -21,6 +21,7 @@ const emit = defineEmits<{
     <template #headers>
       <th>Department</th>
       <th>Code</th>
+      <th>Company</th>
       <th>Employees</th>
       <th>Positions</th>
       <th>Status</th>
@@ -31,6 +32,7 @@ const emit = defineEmits<{
       <tr v-for="department in departments" :key="department.id">
         <td>{{ department.name }}</td>
         <td>{{ department.code }}</td>
+        <td>{{ department.companyName }}</td>
         <td>{{ department.employeeCount }}</td>
         <td>{{ department.positionCount }}</td>
         <td><StatusBadge :status="department.status" /></td>

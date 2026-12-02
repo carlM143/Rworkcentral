@@ -79,11 +79,11 @@ export const ADMIN_MENU: AdminMenuItem[] = [
   {
     label: 'Payroll', key: 'payroll', icon: WalletCards,
     children: [
-      { label: 'Payroll Groups', to: '/admin/payroll/payroll-group', access: a('payroll', 'payroll_groups.view') },
+      { label: 'Payroll Groups', to: '/admin/payroll/payroll-group', access: a('payroll', 'payroll_groups.view', 'group_employees.view') },
       { label: 'Pay Periods', to: '/admin/payroll/payroll-period', access: a('payroll', 'pay_periods.view') },
       { label: 'Payroll Readiness', to: '/admin/payroll/payroll-readiness', access: a('payroll', 'readiness.view') },
       { label: 'Employee Payroll', to: '/admin/payroll/employee-payroll', access: a('payroll', 'employee_payroll.view') },
-      { label: 'Individual Payroll', to: '/admin/payroll/individual-payroll', access: a('payroll', 'employee_payroll.view') },
+      { label: 'Individual Payroll', to: '/admin/payroll/individual-payroll', access: a('payroll', 'individual_payroll.view') },
       { label: 'Payroll History', to: '/admin/payroll/payroll-history', access: a('payroll', 'history.view') },
       { label: 'Withholding Tax', to: '/admin/payroll/withholding-tax', access: a('payroll', 'withholding_tax.view') },
     ],
@@ -208,11 +208,15 @@ export const SYSTEM_MENU: AdminMenuItem[] = [
 /** Pages outside the sidebar that also need a privilege. */
 const EXTRA_PAGES: { to: string, access: Access }[] = [
   { to: '/admin/approvals/for-my-approval', access: a('approvals', 'first_level.view') },
+  { to: '/admin/settings/locations', access: a('settings', 'company.view') },
   { to: '/admin/settings/company', access: a('settings', 'company.view') },
   { to: '/admin/settings/qr-generation', access: a('settings', 'qr.view') },
   { to: '/admin/settings/system', access: a('settings', 'system.view') },
   { to: '/admin/settings/approvals', access: a('settings', 'system.view') },
   { to: '/admin/trip-tickets/create', access: a('drivers', 'trip_tickets.create') },
+  { to: '/admin/payroll/payroll-group/create', access: a('payroll', 'payroll_groups.create') },
+  { to: '/admin/payroll/payroll-group/edit', access: a('payroll', 'payroll_groups.edit') },
+  { to: '/admin/payroll/payroll-group/assign-employee', access: a('payroll', 'group_employees.view', 'group_employees.create') },
   { to: '/admin/settings/compensation/wage-orders/new', access: a('compensation', 'wage_orders.create') },
 ]
 

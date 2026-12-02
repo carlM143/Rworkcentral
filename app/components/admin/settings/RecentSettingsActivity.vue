@@ -5,7 +5,7 @@ import {
 
 import type {
   SettingsActivity,
-} from '~/types/settings'
+} from '~/types/settings/settings'
 
 defineProps<{
   activities:

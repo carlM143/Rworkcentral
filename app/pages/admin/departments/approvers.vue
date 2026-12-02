@@ -281,13 +281,14 @@ const save = async () => {
             <tr>
               <th class="col-check">Assign</th>
               <th>Employee</th>
+              <th>Position</th>
               <th>Eligibility</th>
               <th>Assignment Status</th>
             </tr>
           </thead>
           <tbody>
             <tr v-if="loading">
-              <td colspan="4">
+              <td colspan="5">
                 <div class="empty-state">
                   <div class="empty-icon"><Users :size="22" /></div>
                   <strong>Loading department employees…</strong>
@@ -335,14 +336,19 @@ const save = async () => {
                   :disabled="saving || (!member.eligible && !selected.includes(member.id))"
                 >
               </td>
+
               <td>
                 <div class="employee-cell">
-                  <div class="employee-avatar" :class="{ assigned: selected.includes(member.id) }">
-                    <UserRound :size="16" />
-                  </div>
                   <div class="employee-info">
                     <strong>{{ member.name }}</strong>
-                    <span>{{ member.position || 'No position recorded' }}</span>
+                  </div>
+                </div>
+              </td>
+
+              <td>
+                <div class="employee-cell">
+                  <div class="employee-info">
+                    <strong>{{ member.position || 'No position recorded' }}</strong>
                   </div>
                 </div>
               </td>

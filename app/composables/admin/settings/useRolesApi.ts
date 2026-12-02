@@ -29,7 +29,12 @@ export interface CatalogFeature {
   key: string
   label: string
   notes: string | null
-  actions: Partial<Record<PermissionAction, number | null>>
+  /**
+   * action => privilege id (null = not seeded yet). Besides the standard
+   * columns (PermissionAction), a feature can have its own actions,
+   * e.g. Payroll Processing: open, generate, finalize.
+   */
+  actions: Partial<Record<string, number | null>>
 }
 
 export interface CatalogModule {

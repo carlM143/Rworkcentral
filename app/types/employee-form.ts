@@ -24,6 +24,10 @@ export interface EmployeeForm {
   // EMPLOYMENT
   employeeNumber: string
   dateHired: string
+  // Company drives the location, department and position dropdowns.
+  // It is sent as employment.company_id but stored through the department.
+  companyId: number | null
+  company: string
   departmentId: number | null
   department: string
   positionId: number | null
@@ -65,4 +69,44 @@ export interface EmployeeForm {
 
   // DOCUMENTS
   documents: EmployeeDocument[]
+}
+
+/* =========================================================
+   FORM OPTIONS
+   GET /admin/employees/form-options?company_id=&department_id=
+   companies always; locations + departments when company_id is
+   given; positions when department_id is given (active only).
+========================================================= */
+
+export interface EmployeeFormCompanyOption {
+  id: number
+  company_name: string
+}
+
+export interface EmployeeFormLocationOption {
+  id: number
+  company_id: number
+  location_name: string
+  city: string
+  province: string | null
+}
+
+export interface EmployeeFormDepartmentOption {
+  id: number
+  company_id: number
+  department_name: string
+  department_code: string
+}
+
+export interface EmployeeFormPositionOption {
+  id: number
+  department_id: number
+  position: string
+}
+
+export interface EmployeeFormOptions {
+  companies: EmployeeFormCompanyOption[]
+  locations: EmployeeFormLocationOption[]
+  departments: EmployeeFormDepartmentOption[]
+  positions: EmployeeFormPositionOption[]
 }

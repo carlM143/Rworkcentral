@@ -31,6 +31,7 @@ import AppConfirmModal from '~/components/shared/AppConfirmModal.vue'
 import {
   rolesApiError,
   useRolesApi,
+  type CatalogFeature,
   type CatalogModule,
   type PermissionAction,
   type PrivilegeCatalog,
@@ -113,6 +114,8 @@ const selectRole = async (id: number) => {
     saved.value = [...data.privilege_ids]
     checked.clear()
     data.privilege_ids.forEach(pid => checked.add(pid))
+    // Open the portal this role actually uses (employee-only roles open on Employee Portal).
+    if (catalog.value) switchPortal(!hasPortal('admin') && hasPortal('employee') ? 'employee' : 'admin')
   } catch (err) {
     toastError('Unable to load the role', rolesApiError(err, 'Please try again.'))
   } finally {
@@ -124,7 +127,7 @@ onMounted(async () => {
   try {
     const [, cat] = await Promise.all([loadRoles(), api.catalog()])
     catalog.value = cat.data
-    activeModule.value = cat.data.modules[0]?.key ?? ''
+    activeModule.value = portalModules('admin')[0]?.key ?? ''
     const first = roles.value.find(r => !r.locked) ?? roles.value[0]
     if (first) await selectRole(first.id)
   } catch (err) {
@@ -150,6 +153,23 @@ const columns = computed<PermissionAction[]>(() =>
   (catalog.value?.actions ?? []).filter(action => module.value?.features.some(f => f.actions[action])),
 )
 
+// Feature-specific actions (not a standard column), e.g. Payroll Processing:
+// open, generate, finalize. Shown as labelled checkboxes across the row.
+const CUSTOM_ACTION_LABELS: Record<string, string> = {
+  open: 'Open Period',
+  generate: 'Generate',
+  finalize: 'Finalize',
+  send: 'Send / Resend',
+}
+
+const customActions = (f: CatalogFeature) =>
+  Object.keys(f.actions).filter(action => !(catalog.value?.actions ?? []).includes(action as PermissionAction))
+
+const actionLabel = (action: string) =>
+  ACTION_LABELS[action as PermissionAction]
+  ?? CUSTOM_ACTION_LABELS[action]
+  ?? action.charAt(0).toUpperCase() + action.slice(1)
+
 const moduleIds = (m: CatalogModule) =>
   m.features.flatMap(f => Object.values(f.actions)).filter((id): id is number => typeof id === 'number')
 
@@ -170,13 +190,56 @@ const ensurePortal = (m: CatalogModule | null) => {
   if (id) checked.add(id)
 }
 
-const portalFor = (m: CatalogModule) => (m.key === 'portal' ? 'access' : m.portal ?? 'admin')
+// =====================================================
+// PORTAL TABS (Admin Portal / Employee Portal)
+// =====================================================
 
-const sectionTitle = (index: number) => {
-  const list = catalog.value?.modules ?? []
-  const current = portalFor(list[index]!)
-  if (index > 0 && portalFor(list[index - 1]!) === current) return ''
-  return { access: 'Access', employee: 'Employee Portal', admin: 'Admin Portal' }[current]
+type PortalName = 'admin' | 'employee'
+
+const PORTALS: PortalName[] = ['admin', 'employee']
+
+const PORTAL_INFO: Record<PortalName, { label: string, icon: unknown, description: string, matrix: string }> = {
+  admin: {
+    label: 'Admin Portal',
+    icon: LayoutDashboard,
+    description: 'HR and back-office pages: employees, timekeeping, payroll, approvals and settings.',
+    matrix: 'Pages in the admin portal. Checking any also turns on Admin Portal sign-in.',
+  },
+  employee: {
+    label: 'Employee Portal',
+    icon: UserRound,
+    description: 'Self-service pages where employees see their own records and file their own requests.',
+    matrix: 'What users of this role can see and do for their own records. Checking any also turns on Employee Portal sign-in.',
+  },
+}
+
+const portalTab = ref<PortalName>('admin')
+
+const portalModules = (name: PortalName) =>
+  (catalog.value?.modules ?? []).filter(m => m.key !== 'portal' && (m.portal ?? 'admin') === name)
+
+const visibleModules = computed(() => portalModules(portalTab.value))
+
+const portalCount = (name: PortalName) => portalModules(name).reduce(
+  (sum, m) => {
+    const c = moduleCount(m)
+    return { on: sum.on + c.on, total: sum.total + c.total }
+  },
+  { on: 0, total: 0 },
+)
+
+const hasPortal = (name: PortalName) => {
+  const id = portalId(name)
+  return !!id && checked.has(id)
+}
+
+const togglePortal = (name: PortalName) => toggle(portalId(name))
+
+const switchPortal = (name: PortalName) => {
+  portalTab.value = name
+  if (!visibleModules.value.some(m => m.key === activeModule.value)) {
+    activeModule.value = visibleModules.value[0]?.key ?? ''
+  }
 }
 
 // Timekeeping "file a request" privileges (correction.request, adjustment.request)
@@ -201,11 +264,6 @@ const portalWarnings = computed(() => {
   return out
 })
 
-const fixPortals = () => portalWarnings.value.forEach((name) => {
-  const id = portalId(name)
-  if (id) checked.add(id)
-})
-
 const toggle = (id: number | null | undefined) => {
   if (!editable.value || !id) return
   if (checked.has(id)) checked.delete(id)
@@ -213,7 +271,7 @@ const toggle = (id: number | null | undefined) => {
 }
 
 // Turning on any action also turns on View for that feature (nothing works without it).
-const toggleAction = (featureActions: Partial<Record<PermissionAction, number | null>>, action: PermissionAction) => {
+const toggleAction = (featureActions: Partial<Record<string, number | null>>, action: string) => {
   const id = featureActions[action]
   if (!editable.value || !id) return
   const turningOn = !checked.has(id)
@@ -445,18 +503,58 @@ const roleIcon = (r: RoleSummary) => {
 
             <p v-if="role.locked" class="locked-note"><Lock :size="14" /> The Administrator role always has every permission and cannot be changed.</p>
             <p v-else-if="!canEdit" class="locked-note"><Lock :size="14" /> You can view this role but not change it.</p>
-            <p v-if="portalWarnings.length && editable" class="portal-warn" role="alert">
-              Some {{ portalWarnings.map(p => p === 'admin' ? 'admin' : 'employee').join(' and ') }} portal modules are checked,
-              but users of this role cannot sign in to that portal, so they would not see them.
-              <button type="button" class="link-btn" @click="fixPortals">Give {{ portalWarnings.length > 1 ? 'portal access' : `${portalWarnings[0] === 'admin' ? 'Admin' : 'Employee'} Portal access` }}</button>
-            </p>
-
             <!-- PERMISSIONS -->
-            <div v-if="tab === 'permissions'" class="perm-body">
-              <nav class="module-nav" aria-label="Modules">
-                <template v-for="(m, i) in catalog?.modules ?? []" :key="m.key">
-                  <p v-if="sectionTitle(i)" class="module-section">{{ sectionTitle(i) }}</p>
+            <div v-if="tab === 'permissions'" class="perm-wrap">
+              <!-- Portal switch: admin and employee permissions are never mixed -->
+              <div class="portal-tabs" role="tablist" aria-label="Portal">
+                <button
+                  v-for="p in PORTALS"
+                  :key="p"
+                  type="button"
+                  role="tab"
+                  class="portal-tab"
+                  :class="{ active: portalTab === p }"
+                  :aria-selected="portalTab === p"
+                  @click="switchPortal(p)"
+                >
+                  <span class="portal-tab-icon"><component :is="PORTAL_INFO[p].icon" :size="18" /></span>
+                  <span class="portal-tab-text">
+                    <strong>{{ PORTAL_INFO[p].label }}</strong>
+                    <small>{{ portalCount(p).on }} of {{ portalCount(p).total }} permissions</small>
+                  </span>
+                  <span class="access-pill" :class="{ on: hasPortal(p) }">{{ hasPortal(p) ? 'Can sign in' : 'No sign-in' }}</span>
+                </button>
+              </div>
+
+              <div class="access-bar">
+                <div class="access-text">
+                  <strong>Sign in to the {{ PORTAL_INFO[portalTab].label }}</strong>
+                  <p>{{ PORTAL_INFO[portalTab].description }}</p>
+                </div>
+                <label class="switch" :class="{ disabled: !editable || !portalId(portalTab) }">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    :checked="hasPortal(portalTab)"
+                    :disabled="!editable || !portalId(portalTab)"
+                    :aria-label="`Allow sign-in to the ${PORTAL_INFO[portalTab].label}`"
+                    @change="togglePortal(portalTab)"
+                  >
+                  <span class="slider" aria-hidden="true" />
+                  <span class="switch-label">{{ hasPortal(portalTab) ? 'Allowed' : 'Not allowed' }}</span>
+                </label>
+              </div>
+
+              <p v-if="editable && portalWarnings.includes(portalTab)" class="portal-warn" role="alert">
+                Some permissions below are checked, but sign-in to the {{ PORTAL_INFO[portalTab].label }} is off, so users of this role would not see them.
+                <button type="button" class="link-btn" @click="togglePortal(portalTab)">Turn on sign-in</button>
+              </p>
+
+              <div class="perm-body" :class="{ single: visibleModules.length <= 1 }">
+                <nav v-if="visibleModules.length > 1" class="module-nav" :aria-label="`${PORTAL_INFO[portalTab].label} modules`">
                   <button
+                    v-for="m in visibleModules"
+                    :key="m.key"
                     type="button"
                     class="module-item"
                     :class="{ active: m.key === activeModule }"
@@ -466,16 +564,15 @@ const roleIcon = (r: RoleSummary) => {
                     <span>{{ m.label }}</span>
                     <small :class="{ some: moduleCount(m).on > 0 }">{{ moduleCount(m).on }}/{{ moduleCount(m).total }}</small>
                   </button>
-                </template>
-              </nav>
+                </nav>
 
-              <div v-if="module" class="matrix">
+                <p v-if="!visibleModules.length" class="state flat">No permissions for this portal.</p>
+
+                <div v-else-if="module" class="matrix">
                 <div class="matrix-head">
                   <div>
-                    <h3>{{ module.label }} Permissions</h3>
-                    <p v-if="module.portal === 'employee'">Self-service pages in the employee portal. Checking any also gives Employee Portal access.</p>
-                    <p v-else-if="module.portal === 'admin'">Pages in the admin portal. Checking any also gives Admin Portal access.</p>
-                    <p v-else>Which portals users of this role can sign in to.</p>
+                    <h3>{{ portalTab === 'employee' && visibleModules.length === 1 ? 'Employee Self-Service' : module.label }} Permissions</h3>
+                    <p>{{ PORTAL_INFO[portalTab].matrix }}</p>
                   </div>
                   <div v-if="editable" class="bulk">
                     <button type="button" class="link-btn" @click="setModule(true)">Allow all</button>
@@ -497,21 +594,43 @@ const roleIcon = (r: RoleSummary) => {
                           <span class="feature">{{ f.label }}</span>
                           <small v-if="f.notes" class="notes">{{ f.notes }}</small>
                         </th>
-                        <td v-for="c in columns" :key="c" class="center">
-                          <input
-                            v-if="f.actions[c]"
-                            type="checkbox"
-                            class="perm-check"
-                            :checked="checked.has(f.actions[c]!)"
-                            :disabled="!editable"
-                            :aria-label="`${f.label}: ${ACTION_LABELS[c]}`"
-                            @change="toggleAction(f.actions, c)"
-                          >
-                          <span v-else class="na" aria-hidden="true">–</span>
+                        <td v-if="customActions(f).length" :colspan="Math.max(columns.length, 1)" class="custom-cell">
+                          <div class="custom-actions">
+                            <label
+                              v-for="a in customActions(f)"
+                              :key="a"
+                              class="custom-action"
+                              :class="{ on: f.actions[a] && checked.has(f.actions[a]!), disabled: !editable || !f.actions[a] }"
+                            >
+                              <input
+                                type="checkbox"
+                                class="perm-check"
+                                :checked="!!f.actions[a] && checked.has(f.actions[a]!)"
+                                :disabled="!editable || !f.actions[a]"
+                                @change="toggleAction(f.actions, a)"
+                              >
+                              {{ actionLabel(a) }}
+                            </label>
+                          </div>
                         </td>
+                        <template v-else>
+                          <td v-for="c in columns" :key="c" class="center">
+                            <input
+                              v-if="f.actions[c]"
+                              type="checkbox"
+                              class="perm-check"
+                              :checked="checked.has(f.actions[c]!)"
+                              :disabled="!editable"
+                              :aria-label="`${f.label}: ${ACTION_LABELS[c]}`"
+                              @change="toggleAction(f.actions, c)"
+                            >
+                            <span v-else class="na" aria-hidden="true">–</span>
+                          </td>
+                        </template>
                       </tr>
                     </tbody>
                   </table>
+                </div>
                 </div>
               </div>
             </div>
@@ -625,11 +744,37 @@ const roleIcon = (r: RoleSummary) => {
 .tabs button.active { background: var(--primary); color: #fff; }
 .locked-note { display: flex; align-items: center; gap: 6px; margin: 0; padding: 10px 18px; background: var(--bg-card-soft); color: var(--text-secondary); font-size: 12px; }
 
-.perm-body { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: 460px; }
+/* Portal tabs */
+.portal-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 14px 18px 0; }
+.portal-tab { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: inherit; font-family: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.portal-tab:hover { background: var(--bg-card-soft); }
+.portal-tab.active { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+.portal-tab-icon { display: grid; width: 38px; height: 38px; flex-shrink: 0; place-items: center; border-radius: 10px; background: var(--bg-card-soft); color: var(--text-secondary); }
+.portal-tab.active .portal-tab-icon { background: var(--primary); color: #fff; }
+.portal-tab-text { min-width: 0; flex: 1; }
+.portal-tab-text strong { display: block; color: var(--text-primary); font-size: 14px; }
+.portal-tab-text small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 11px; }
+.access-pill { padding: 4px 9px; border-radius: 999px; background: var(--bg-card-soft); color: var(--text-muted); font-size: 10px; font-weight: 700; white-space: nowrap; }
+.access-pill.on { background: var(--green-soft, rgba(34, 197, 94, 0.14)); color: var(--green); }
+
+/* Sign-in switch */
+.access-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 12px 18px 0; padding: 12px 14px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--bg-card-soft); }
+.access-text strong { display: block; color: var(--text-primary); font-size: 13px; }
+.access-text p { margin: 3px 0 0; color: var(--text-secondary); font-size: 12px; }
+.switch { position: relative; display: inline-flex; flex-shrink: 0; align-items: center; gap: 10px; cursor: pointer; }
+.switch.disabled { cursor: not-allowed; opacity: 0.7; }
+.switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.slider { position: relative; width: 40px; height: 22px; border-radius: 999px; background: var(--border); transition: background 0.15s; }
+.slider::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.switch input:checked + .slider { background: var(--primary); }
+.switch input:checked + .slider::after { transform: translateX(18px); }
+.switch input:focus-visible + .slider { outline: 2px solid var(--primary); outline-offset: 2px; }
+.switch-label { min-width: 72px; color: var(--text-secondary); font-size: 12px; font-weight: 700; }
+
+.perm-body { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: 420px; margin-top: 12px; border-top: 1px solid var(--border-soft); }
+.perm-body.single { grid-template-columns: minmax(0, 1fr); }
 .module-nav { display: flex; max-height: 620px; flex-direction: column; gap: 2px; padding: 10px; border-right: 1px solid var(--border-soft); overflow-y: auto; }
-.module-section { margin: 10px 10px 4px; color: var(--text-muted); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.module-section:first-child { margin-top: 2px; }
-.portal-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 10px 18px; background: var(--orange-soft); color: var(--orange); font-size: 12px; }
+.portal-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 18px 0; padding: 10px 14px; border-radius: 9px; background: var(--orange-soft); color: var(--orange); font-size: 12px; }
 .module-item { display: flex; align-items: center; gap: 10px; padding: 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .module-item span { flex: 1; }
 .module-item small { color: var(--text-muted); font-size: 10px; }
@@ -653,6 +798,12 @@ const roleIcon = (r: RoleSummary) => {
 .perm-check { width: 18px; height: 18px; cursor: pointer; accent-color: var(--primary); }
 .perm-check:disabled { cursor: not-allowed; }
 .na { color: var(--text-muted); }
+.custom-cell { background: var(--bg-card-soft); }
+.custom-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.custom-action { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
+.custom-action.on { border-color: var(--primary); background: var(--primary-soft); color: var(--text-primary); }
+.custom-action.disabled { cursor: not-allowed; opacity: 0.75; }
+.custom-action .perm-check { width: 16px; height: 16px; }
 
 .users-body { padding: 16px 18px; }
 .hint { margin: 10px 0 0; color: var(--text-muted); font-size: 12px; }
@@ -676,5 +827,10 @@ button:focus-visible, .page-tab:focus-visible, .perm-check:focus-visible { outli
   .layout { grid-template-columns: 1fr; }
   .perm-body { grid-template-columns: 1fr; }
   .module-nav { max-height: none; flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--border-soft); }
+}
+
+@media (max-width: 640px) {
+  .portal-tabs { grid-template-columns: 1fr; }
+  .access-bar { flex-direction: column; align-items: flex-start; }
 }
 </style>

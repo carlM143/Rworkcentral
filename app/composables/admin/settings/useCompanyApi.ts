@@ -1,33 +1,5 @@
-export interface CompanyLocation {
-  id?: number
-  location_name: string
-  city: string
-  province: string | null
-}
-
-export interface CompanyRecord {
-  id: number
-  company_name: string
-  locations?: CompanyLocation[]
-  status?: boolean
-  created_at?: string
-  updated_at?: string
-  admin?: {
-    id: number
-    name: string
-    email: string
-  }
-  departments_count?: number
-  payroll_periods_count?: number
-  contribution_deduction_settings_count?: number
-  employees_count?: number
-}
-
-export interface CompanyPayload {
-  company_name: string
-  locations: CompanyLocation[]
-  status?: boolean
-}
+// Company Information (GET/POST/PUT/DELETE /admin/companies).
+import type { CompanyPayload, CompanyRecord } from '~/types/settings/company'
 
 interface ApiResponse<T> {
   success: boolean

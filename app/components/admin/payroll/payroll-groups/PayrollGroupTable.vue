@@ -7,6 +7,7 @@ import {
 
 import type {
   PayrollGroup,
+  PayrollGroupAction,
 } from '~/types/payroll/payroll-groups/payrollGroup'
 
 defineProps<{
@@ -16,6 +17,8 @@ defineProps<{
   showingTo: number
   totalItems: number
   totalPages: number
+  /** Row actions the user may use (Roles & Permissions). */
+  allowedActions: PayrollGroupAction[]
 }>()
 
 const currentPage = defineModel<number>('page', {
@@ -24,7 +27,7 @@ const currentPage = defineModel<number>('page', {
 
 const emit = defineEmits<{
   action: [
-    action: 'view' | 'edit' | 'employees' | 'delete',
+    action: PayrollGroupAction,
     group: PayrollGroup,
   ]
 }>()
@@ -109,7 +112,9 @@ const frequencyLabel = (frequency: string) => {
 
         <td class="text-right">
           <PayrollGroupActions
+            v-if="allowedActions.length"
             :group="group"
+            :allowed="allowedActions"
             @select="(action, item) => emit('action', action, item)"
           />
         </td>

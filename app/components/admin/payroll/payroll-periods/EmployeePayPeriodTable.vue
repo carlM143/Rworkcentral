@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import type { PayrollPeriod } from '~/types/payroll/payroll-periods/payrollPeriod'
+import type { PayrollPeriod, PayrollPeriodAction } from '~/types/payroll/payroll-periods/payrollPeriod'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   periods: PayrollPeriod[]
   loading?: boolean
+  /** Row actions the user may use (Roles & Permissions). */
+  allowedActions?: PayrollPeriodAction[]
 }>(), {
   loading: false,
+  allowedActions: () => ['view', 'edit', 'delete'],
 })
 
 const emit = defineEmits<{
@@ -21,10 +24,10 @@ const isDraft = (period: PayrollPeriod) =>
   String(period.status ?? '').toLowerCase() === 'draft'
 
 const rowActions = (period: PayrollPeriod) => [
-  { key: 'view', label: 'View Payroll Period' },
-  { key: 'edit', label: 'Edit Payroll Period', disabled: !isDraft(period), reason: 'Only draft periods can be edited.' },
-  { key: 'delete', label: 'Delete Payroll Period', disabled: !isDraft(period), reason: 'Only draft periods can be deleted.' },
-]
+  { key: 'view' as const, label: 'View Payroll Period' },
+  { key: 'edit' as const, label: 'Edit Payroll Period', disabled: !isDraft(period), reason: 'Only draft periods can be edited.' },
+  { key: 'delete' as const, label: 'Delete Payroll Period', disabled: !isDraft(period), reason: 'Only draft periods can be deleted.' },
+].filter(action => props.allowedActions.includes(action.key))
 
 const selectAction = (key: string, period: PayrollPeriod) => {
   if (key === 'view') emit('view', period)
@@ -94,6 +97,7 @@ const formatRange = (start?: string | null, end?: string | null) =>
 
         <td class="text-right">
           <PayrollActionMenu
+            v-if="allowedActions.length"
             :label="'Actions for ' + periodName(period)"
             :items="rowActions(period)"
             @select="key => selectAction(key, period)"

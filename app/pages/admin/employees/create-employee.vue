@@ -66,6 +66,7 @@ const getSavePreflightErrors = () => {
   // Employment Information
   if (!form.value.dateHired) missing.push('Date Hired')
   if (form.value.employmentTypeId == null) missing.push('Employment Type')
+  if (form.value.companyId == null) missing.push('Company')
   if (form.value.departmentId == null) missing.push('Department')
   if (form.value.positionId == null) missing.push('Position')
 
@@ -193,6 +194,7 @@ const handleSaveEmployee = async () => {
     console.error('Validation errors:', validationErrors)
     console.info('Required database selections:', {
       employmentTypeId: form.value.employmentTypeId,
+      companyId: form.value.companyId,
       departmentId: form.value.departmentId,
       positionId: form.value.positionId,
       workScheduleId: form.value.workScheduleId,
@@ -247,6 +249,7 @@ const validateEmploymentStep = () => {
 
   if (!form.value.dateHired) missing.push('Date Hired')
   if (form.value.employmentTypeId == null) missing.push('Employment Type')
+  if (form.value.companyId == null) missing.push('Company')
   if (form.value.departmentId == null) missing.push('Department')
   if (form.value.positionId == null) missing.push('Position')
 

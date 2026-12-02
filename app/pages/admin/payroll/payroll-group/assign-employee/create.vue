@@ -22,6 +22,11 @@ const LIST_ROUTE = '/admin/payroll/payroll-group'
 
 const route = useRoute()
 const groupApi = usePayrollGroup()
+const { can } = useAuth()
+
+// Roles & Permissions › Payroll › Payroll Group Employees
+const canAssign = computed(() => can('payroll', 'group_employees.create'))
+const canUndo = computed(() => can('payroll', 'group_employees.delete'))
 
 const { groups, saving } = groupApi
 
@@ -355,7 +360,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
         <strong>{{ resultMessage }}</strong>
         <div class="result-actions">
           <button
-            v-if="lastBatch?.employeeIds.length"
+            v-if="canUndo && lastBatch?.employeeIds.length"
             type="button"
             class="undo-btn"
             :disabled="undoBusy"
@@ -468,6 +473,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
         </div>
 
         <AppButton
+          v-if="canAssign"
           :icon="UserPlus"
           :disabled="saving || !groupId || !selectedIds.size"
           class="submit-btn"
@@ -589,6 +595,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
                   Already in this group
                 </span>
                 <button
+                  v-if="canUndo"
                   type="button"
                   class="undo-btn"
                   :disabled="undoBusy"

@@ -26,6 +26,8 @@ interface ApiResponse<T> {
 }
 
 const employee = ref<EmployeeSummary | null>(null)
+// Company the employee had when loaded; company_id is only sent when it changes
+const originalCompanyId = ref<number | null>(null)
 const loadingEmployee = ref(true)
 const savingEmployee = ref(false)
 const employeeError = ref('')
@@ -106,6 +108,14 @@ const loadEmployee = async () => {
       'department_name', 'name'
     )
 
+    // The company comes from the department (department.company)
+    const companyRecord = employment.department?.company ?? data.department?.company ?? data.company ?? {}
+    const companyId = numericId(
+      companyRecord.id ?? employment.department?.company_id ?? data.department?.company_id,
+    )
+    const companyName = relationName(companyRecord, 'company_name', 'name')
+    originalCompanyId.value = companyId
+
     const positionName = relationName(
       employment.position ?? data.position,
       'position', 'name'
@@ -159,6 +169,8 @@ const loadEmployee = async () => {
       // EMPLOYMENT
       employeeNumber: textValue(data.emp_id),
       dateHired: dateOnly(employment.date_hired),
+      companyId,
+      company: companyName,
       departmentId: numericId(employment.department_id ?? data.department_id),
       department: departmentName,
       positionId: numericId(employment.position_id),
@@ -293,6 +305,7 @@ const validateEmploymentStep = () => {
   const missing: string[] = []
   if (!form.value.dateHired) missing.push('Date Hired')
   if (form.value.employmentTypeId == null) missing.push('Employment Type')
+  if (form.value.companyId == null) missing.push('Company')
   if (form.value.departmentId == null) missing.push('Department')
   if (form.value.positionId == null) missing.push('Position')
   return warnMissing('Incomplete Employment Information', missing)
@@ -367,7 +380,10 @@ const handleStepChange = (step: number) => {
 
 // PATCH PAYLOAD
 const buildUpdatePayload = (values: EmployeeForm) => {
-  const employment = {
+  const employment: Record<string, unknown> = {
+    // Sent only when moving to another company (the backend then checks that the
+    // department, position and location belong to it)
+    ...(values.companyId !== originalCompanyId.value ? { company_id: values.companyId } : {}),
     department_id: values.departmentId,
     position_id: values.positionId,
     employment_type_id: values.employmentTypeId,

@@ -34,6 +34,8 @@ export interface EmployeeDocument {
 
 export interface Employee {
   workLocation?: string
+  /** Company of the employee's department. */
+  company?: string
   id: number
 
   // BASIC

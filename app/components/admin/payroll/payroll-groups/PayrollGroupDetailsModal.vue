@@ -8,6 +8,8 @@ import type {
 defineProps<{
   open: boolean
   group: PayrollGroup | null
+  /** Payroll Group Employees privilege (default: shown). */
+  canManageEmployees?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -126,6 +128,7 @@ const formatDate = (value?: string) => {
           </AppButton>
 
           <AppButton
+            v-if="canManageEmployees !== false"
             :icon="Users"
             @click="emit('employees', group)"
           >

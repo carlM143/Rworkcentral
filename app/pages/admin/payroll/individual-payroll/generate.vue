@@ -17,6 +17,11 @@ const LIST_ROUTE = '/admin/payroll/individual-payroll'
 const route = useRoute()
 const router = useRouter()
 const { success, warning, error: showError } = useToast()
+const { can } = useAuth()
+
+// Roles & Permissions › Payroll › Payroll Processing
+const canOpenPeriod = computed(() => can('payroll', 'processing.open'))
+const canRunPayroll = computed(() => can('payroll', 'individual_payroll.create'))
 
 const api = useIndividualPayroll()
 const periodApi = usePayrollPeriod()
@@ -228,7 +233,7 @@ const generate = async () => {
               <strong>Payroll can't be generated in this period ({{ period.status }}).</strong>
             </template>
           </div>
-          <AppButton v-if="periodStatus === 'draft'" :icon="PlayCircle" :disabled="openingPeriod" @click="openPeriod">
+          <AppButton v-if="periodStatus === 'draft' && canOpenPeriod" :icon="PlayCircle" :disabled="openingPeriod" @click="openPeriod">
             {{ openingPeriod ? 'Opening…' : 'Open Period' }}
           </AppButton>
         </div>
@@ -319,8 +324,8 @@ const generate = async () => {
         <AppButton variant="secondary" :disabled="generating" @click="backToList">Cancel</AppButton>
         <AppButton
           :icon="Calculator"
-          :disabled="generating || !periodId || !canGenerate || !selectedIds.length"
-          :title="period && !canGenerate ? 'Open the payroll period first' : undefined"
+          :disabled="generating || !canRunPayroll || !periodId || !canGenerate || !selectedIds.length"
+          :title="!canRunPayroll ? 'You do not have permission to generate payroll' : period && !canGenerate ? 'Open the payroll period first' : undefined"
           @click="generate"
         >
           {{ generating ? 'Generating…' : `Generate Payroll (${selectedIds.length})` }}

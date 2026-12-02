@@ -2,7 +2,7 @@ import type {
   SecurityRoleSummary,
   SettingsActivity,
   SettingsModule,
-} from '~/types/settings'
+} from '~/types/settings/settings'
 
 export const useSettingsOverview = () => {
   /* =========================================================
@@ -11,6 +11,31 @@ export const useSettingsOverview = () => {
 
   const modules =
     ref<SettingsModule[]>([
+      {
+        id: 9,
+
+        title:
+          'Locations',
+
+        description:
+          'Manage the work locations of each company and their minimum wage region.',
+
+        category:
+          'Location',
+
+        route:
+          '/admin/settings/locations',
+
+        status:
+          'Complete',
+
+        items: [
+          'Work Locations',
+          'Wage Region',
+          'Location Status',
+        ],
+      },
+
       {
         id: 1,
 

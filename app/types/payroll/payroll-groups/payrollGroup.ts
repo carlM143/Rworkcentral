@@ -97,3 +97,5 @@ export interface PayrollGroupApiError {
   message?: string
   errors?: Record<string, string[]>
 }
+/** Row actions on the Payroll Groups table. */
+export type PayrollGroupAction = 'view' | 'edit' | 'employees' | 'delete'

@@ -1,63 +1,162 @@
 <script setup lang="ts">
-import { BriefcaseBusiness, Building2, UserRound, Clock3, BadgeCheck } from 'lucide-vue-next'
-import { useDepartmentApi, type DepartmentApiRecord } from '~/composables/admin/departments/useDepartmentApi'
-import { usePositionApi, type PositionApiRecord } from '~/composables/admin/departments/positions/usePositionApi'
-import { useCompanyApi, type CompanyLocation } from '~/composables/admin/useCompanyApi'
+import { BriefcaseBusiness, Building2, Landmark, MapPin, UserRound, Clock3, BadgeCheck } from 'lucide-vue-next'
+import { useEmployeeApi } from '~/composables/admin/employee/useEmployeeApi'
+import type {
+  EmployeeFormCompanyOption,
+  EmployeeFormDepartmentOption,
+  EmployeeFormLocationOption,
+  EmployeeFormPositionOption,
+} from '~/types/employee-form'
 
 const { form } = useEmployeeForm()
 const { $api } = useNuxtApp()
 const { error: showError } = useToast()
-const departmentApi = useDepartmentApi()
-const positionApi = usePositionApi()
-const companyApi = useCompanyApi()
-const workLocations = ref<CompanyLocation[]>([])
-const loadingLocations = ref(false)
-const locationError = ref('')
-const loadWorkLocations = async () => {
-  loadingLocations.value = true
-  locationError.value = ''
-  try {
-    const response = await companyApi.getCompanies()
-    workLocations.value = response.data.flatMap(company => company.locations ?? [])
-  } catch {
-    locationError.value = 'Unable to load work locations. Please retry.'
-  } finally {
-    loadingLocations.value = false
-  }
-}
-watch([() => form.value.workLocationId, workLocations], ([id]) => {
-  const location = workLocations.value.find(item => item.id === id)
-  if (location) form.value.workLocation = `${location.location_name} (${location.city})`
-  else if (!id) form.value.workLocation = ''
-}, { immediate: true })
+const employeeApi = useEmployeeApi()
 
 interface EmploymentTypeRecord { id: number; name: string }
 interface ApiResponse<T> { success: boolean; message: string; data: T }
 
 const employmentTypes = ref<EmploymentTypeRecord[]>([])
-const departments = ref<DepartmentApiRecord[]>([])
-const positions = ref<PositionApiRecord[]>([])
-
 const loadingEmploymentTypes = ref(false)
-const loadingOrganization = ref(false)
-const organizationError = ref('')
-
-const isActive = (status: boolean | number | string) =>
-  status === true || status === 1 || status === '1' || status === 'true' || status === 'Active'
-
 const employmentTypeOptions = computed(() => employmentTypes.value.map(type => type.name))
 
-const departmentOptions = computed(() =>
-  departments.value
-    .filter(item => isActive(item.status))
-    .sort((a, b) => a.department_name.localeCompare(b.department_name))
-)
+// =====================================================
+// ORGANIZATION: Company → Location + Department → Position
+// (GET /admin/employees/form-options; active records only)
+// =====================================================
 
-const positionOptions = computed(() =>
-  positions.value
-    .filter(item => item.department_id === form.value.departmentId && isActive(item.status))
-    .sort((a, b) => a.position.localeCompare(b.position))
-)
+const companyOptions = ref<EmployeeFormCompanyOption[]>([])
+const locationOptions = ref<EmployeeFormLocationOption[]>([])
+const departmentOptions = ref<EmployeeFormDepartmentOption[]>([])
+const positionOptions = ref<EmployeeFormPositionOption[]>([])
+
+const loadingCompanies = ref(false)
+const loadingCompanyOptions = ref(false)
+const loadingPositions = ref(false)
+const organizationError = ref('')
+
+// Ignore responses that arrive after the selection changed again
+let companyRequest = 0
+let positionRequest = 0
+let loadedCompanyId: number | null = null
+let loadedDepartmentId: number | null = null
+
+const clearDepartment = () => {
+  form.value.departmentId = null
+  form.value.department = ''
+  clearPosition()
+}
+
+const clearPosition = () => {
+  form.value.positionId = null
+  form.value.position = ''
+}
+
+const clearLocation = () => {
+  form.value.workLocationId = null
+  form.value.workLocation = ''
+}
+
+const loadCompanies = async () => {
+  loadingCompanies.value = true
+  organizationError.value = ''
+  try {
+    const response = await employeeApi.getFormOptions()
+    companyOptions.value = response.data.companies ?? []
+
+    const selected = companyOptions.value.find(item => item.id === form.value.companyId)
+    if (selected) form.value.company = selected.company_name
+  } catch {
+    companyOptions.value = []
+    organizationError.value = 'Unable to load companies.'
+    showError('Organization Data Unavailable', organizationError.value)
+  } finally {
+    loadingCompanies.value = false
+  }
+}
+
+// The selected company's locations and departments
+const loadCompanyOptions = async (companyId: number | null) => {
+  const request = ++companyRequest
+  loadedCompanyId = companyId
+  locationOptions.value = []
+  departmentOptions.value = []
+
+  if (!companyId) return
+
+  loadingCompanyOptions.value = true
+  organizationError.value = ''
+  try {
+    const response = await employeeApi.getFormOptions({ companyId })
+    if (request !== companyRequest) return
+
+    locationOptions.value = response.data.locations ?? []
+    departmentOptions.value = response.data.departments ?? []
+
+    // Keep the current selections only when they belong to this company
+    const department = departmentOptions.value.find(item => item.id === form.value.departmentId)
+    if (department) form.value.department = department.department_name
+    else if (form.value.departmentId) clearDepartment()
+
+    const location = locationOptions.value.find(item => item.id === form.value.workLocationId)
+    if (!location && form.value.workLocationId) clearLocation()
+  } catch {
+    if (request !== companyRequest) return
+    organizationError.value = 'Unable to load the locations and departments of this company.'
+    showError('Organization Data Unavailable', organizationError.value)
+  } finally {
+    if (request === companyRequest) loadingCompanyOptions.value = false
+  }
+}
+
+// The selected department's positions
+const loadPositions = async (departmentId: number | null) => {
+  const request = ++positionRequest
+  loadedDepartmentId = departmentId
+  positionOptions.value = []
+
+  if (!departmentId || !form.value.companyId) return
+
+  loadingPositions.value = true
+  try {
+    const response = await employeeApi.getFormOptions({ companyId: form.value.companyId, departmentId })
+    if (request !== positionRequest) return
+
+    positionOptions.value = response.data.positions ?? []
+
+    const position = positionOptions.value.find(item => item.id === form.value.positionId)
+    if (position) form.value.position = position.position
+    else if (form.value.positionId) clearPosition()
+  } catch {
+    if (request !== positionRequest) return
+    organizationError.value = 'Unable to load the positions of this department.'
+    showError('Organization Data Unavailable', organizationError.value)
+  } finally {
+    if (request === positionRequest) loadingPositions.value = false
+  }
+}
+
+// Load dependent options when the company / department is set, including when an
+// existing employee's data arrives after the form is mounted (Edit).
+watch(() => form.value.companyId, (id) => {
+  if (id !== loadedCompanyId) void loadCompanyOptions(id)
+}, { immediate: true })
+
+watch(() => form.value.departmentId, (id) => {
+  if (id !== loadedDepartmentId) void loadPositions(id)
+}, { immediate: true })
+
+watch([() => form.value.workLocationId, locationOptions], ([id]) => {
+  const location = locationOptions.value.find(item => item.id === id)
+  if (location) form.value.workLocation = `${location.location_name} (${location.city})`
+  else if (!id) form.value.workLocation = ''
+}, { immediate: true })
+
+const retryOrganization = () => {
+  void loadCompanies()
+  void loadCompanyOptions(form.value.companyId)
+  void loadPositions(form.value.departmentId)
+}
 
 const {
   schedules,
@@ -141,78 +240,25 @@ watch(() => form.value.employmentType, name => {
   form.value.employmentTypeId = selected?.id ?? null
 })
 
-// DEPARTMENTS AND POSITIONS
-const loadOrganization = async () => {
-  loadingOrganization.value = true
-  organizationError.value = ''
+// A new company resets its location, department and position
+const selectCompany = (event: Event) => {
+  const value = (event.target as HTMLSelectElement).value
+  const selected = companyOptions.value.find(item => item.id === Number(value))
 
-  try {
-    const [departmentResult, positionResult] = await Promise.allSettled([
-      departmentApi.getDepartments(),
-      positionApi.getPositions(),
-    ])
-
-    const errors: string[] = []
-
-    if (departmentResult.status === 'fulfilled') {
-      departments.value = departmentResult.value.data
-
-      const selectedDepartment = departmentOptions.value.find(
-        item => item.id === form.value.departmentId
-      )
-
-      if (selectedDepartment) {
-        form.value.department = selectedDepartment.department_name
-      } else {
-        form.value.departmentId = null
-        form.value.department = ''
-        form.value.positionId = null
-        form.value.position = ''
-      }
-    } else {
-      departments.value = []
-      errors.push('departments')
-    }
-
-    if (positionResult.status === 'fulfilled') {
-      positions.value = positionResult.value.data
-
-      const selectedPosition = positionOptions.value.find(
-        item => item.id === form.value.positionId
-      )
-
-      if (selectedPosition) {
-        form.value.position = selectedPosition.position
-      } else {
-        form.value.positionId = null
-        form.value.position = ''
-      }
-    } else {
-      positions.value = []
-      errors.push('positions')
-    }
-
-    if (errors.length) {
-      organizationError.value = `Unable to load ${errors.join(' and ')} from Laravel.`
-      showError('Organization Data Unavailable', organizationError.value)
-    }
-  } catch {
-    organizationError.value = 'Unable to load organization information.'
-    showError('Organization Data Unavailable', organizationError.value)
-  } finally {
-    loadingOrganization.value = false
-  }
+  form.value.companyId = selected?.id ?? null
+  form.value.company = selected?.company_name ?? ''
+  clearLocation()
+  clearDepartment()
 }
 
+// A new department resets its position
 const selectDepartment = (event: Event) => {
   const value = (event.target as HTMLSelectElement).value
   const selected = departmentOptions.value.find(item => item.id === Number(value))
 
   form.value.departmentId = selected?.id ?? null
   form.value.department = selected?.department_name ?? ''
-
-  form.value.positionId = null
-  form.value.position = ''
+  clearPosition()
 }
 
 const selectPosition = (event: Event) => {
@@ -223,10 +269,14 @@ const selectPosition = (event: Event) => {
   form.value.position = selected?.position ?? ''
 }
 
+const selectLocation = (event: Event) => {
+  const value = (event.target as HTMLSelectElement).value
+  form.value.workLocationId = value ? Number(value) : null
+}
+
 onMounted(() => {
-  void loadWorkLocations()
   void loadEmploymentTypes()
-  void loadOrganization()
+  void loadCompanies()
   void loadAvailableWorkSchedules()
 })
 </script>
@@ -246,6 +296,22 @@ onMounted(() => {
         </div>
 
         <div class="summary-box">
+          <div class="summary-item">
+            <div class="summary-icon"><Landmark :size="15" /></div>
+            <div>
+              <span>Company</span>
+              <strong>{{ form.company || 'Not selected' }}</strong>
+            </div>
+          </div>
+
+          <div class="summary-item">
+            <div class="summary-icon"><MapPin :size="15" /></div>
+            <div>
+              <span>Work Location</span>
+              <strong>{{ form.workLocation || 'Not selected' }}</strong>
+            </div>
+          </div>
+
           <div class="summary-item">
             <div class="summary-icon"><Building2 :size="15" /></div>
             <div>
@@ -303,29 +369,74 @@ onMounted(() => {
           <div class="section-title-icon green"><Building2 :size="16" /></div>
           <div>
             <strong>Organization Assignment</strong>
-            <span>Assign the employee to an active department and its corresponding position.</span>
+            <span>Select the company first; its locations and departments follow, then the department's positions.</span>
           </div>
         </div>
 
         <div class="form-grid two-column">
-          <!-- DEPARTMENT: LARAVEL -->
+          <!-- COMPANY -->
+          <div class="form-field">
+            <label class="field-label" for="employee-company">Company <span>*</span></label>
+            <select
+              id="employee-company"
+              class="lookup-select"
+              :value="form.companyId ?? ''"
+              :disabled="loadingCompanies || !companyOptions.length"
+              required
+              @change="selectCompany"
+            >
+              <option value="">{{ loadingCompanies ? 'Loading companies...' : 'Select company' }}</option>
+              <option v-for="item in companyOptions" :key="item.id" :value="item.id">
+                {{ item.company_name }}
+              </option>
+            </select>
+            <small v-if="!loadingCompanies && !companyOptions.length && !organizationError" class="field-hint">
+              No active companies. Add one in Settings › Company Information.
+            </small>
+          </div>
+
+          <!-- WORK LOCATION: FILTERED BY COMPANY -->
+          <div class="form-field">
+            <label class="field-label" for="employee-work-location">Work Location</label>
+            <select
+              id="employee-work-location"
+              class="lookup-select"
+              :value="form.workLocationId ?? ''"
+              :disabled="!form.companyId || loadingCompanyOptions || !locationOptions.length"
+              @change="selectLocation"
+            >
+              <option value="">
+                {{ !form.companyId ? 'Select company first' : loadingCompanyOptions ? 'Loading locations...' : 'Select work location' }}
+              </option>
+              <option v-for="location in locationOptions" :key="location.id" :value="location.id">
+                {{ location.location_name }} ({{ location.city }}{{ location.province ? `, ${location.province}` : '' }})
+              </option>
+            </select>
+            <small v-if="form.companyId && !loadingCompanyOptions && !locationOptions.length && !organizationError" class="field-hint">
+              This company has no active locations.
+            </small>
+          </div>
+
+          <!-- DEPARTMENT: FILTERED BY COMPANY -->
           <div class="form-field">
             <label class="field-label" for="employee-department">Department <span>*</span></label>
             <select
               id="employee-department"
               class="lookup-select"
               :value="form.departmentId ?? ''"
-              :disabled="loadingOrganization || departmentOptions.length === 0"
+              :disabled="!form.companyId || loadingCompanyOptions || !departmentOptions.length"
               required
               @change="selectDepartment"
             >
-              <option value="">{{ loadingOrganization ? 'Loading departments...' : 'Select department' }}</option>
+              <option value="">
+                {{ !form.companyId ? 'Select company first' : loadingCompanyOptions ? 'Loading departments...' : 'Select department' }}
+              </option>
               <option v-for="item in departmentOptions" :key="item.id" :value="item.id">
                 {{ item.department_name }}
               </option>
             </select>
-            <small v-if="!loadingOrganization && !departmentOptions.length && !organizationError" class="field-hint">
-              No active departments available.
+            <small v-if="form.companyId && !loadingCompanyOptions && !departmentOptions.length && !organizationError" class="field-hint">
+              This company has no active departments.
             </small>
           </div>
 
@@ -336,18 +447,18 @@ onMounted(() => {
               id="employee-position"
               class="lookup-select"
               :value="form.positionId ?? ''"
-              :disabled="loadingOrganization || !form.departmentId || !positionOptions.length"
+              :disabled="!form.departmentId || loadingPositions || !positionOptions.length"
               required
               @change="selectPosition"
             >
               <option value="">
-                {{ !form.departmentId ? 'Select department first' : loadingOrganization ? 'Loading positions...' : 'Select position' }}
+                {{ !form.departmentId ? 'Select department first' : loadingPositions ? 'Loading positions...' : 'Select position' }}
               </option>
               <option v-for="item in positionOptions" :key="item.id" :value="item.id">
                 {{ item.position }}
               </option>
             </select>
-            <small v-if="form.departmentId && !loadingOrganization && !positionOptions.length && !organizationError" class="field-hint">
+            <small v-if="form.departmentId && !loadingPositions && !positionOptions.length && !organizationError" class="field-hint">
               No active positions available for this department.
             </small>
           </div>
@@ -355,25 +466,16 @@ onMounted(() => {
 
         <div v-if="organizationError" class="organization-error" role="alert">
           <span>{{ organizationError }}</span>
-          <button type="button" :disabled="loadingOrganization" @click="loadOrganization">Retry</button>
+          <button
+            type="button"
+            :disabled="loadingCompanies || loadingCompanyOptions || loadingPositions"
+            @click="retryOrganization"
+          >
+            Retry
+          </button>
         </div>
 
         <!-- WORK SCHEDULE: Template assignment only. No per-employee shift editing. -->
-        <div class="section-divider" />
-        <div class="form-field">
-          <label class="field-label" for="employee-work-location">Work Location</label>
-          <select id="employee-work-location" v-model="form.workLocationId" class="lookup-select" :disabled="loadingLocations || !!locationError">
-            <option :value="null">{{ loadingLocations ? 'Loading locations...' : 'Select work location' }}</option>
-            <option v-for="location in workLocations" :key="location.id" :value="location.id">
-              {{ location.location_name }} ({{ location.city }}{{ location.province ? `, ${location.province}` : '' }})
-            </option>
-          </select>
-          <small v-if="!loadingLocations && !locationError && !workLocations.length" class="field-hint">Add locations in Company Information first.</small>
-          <div v-if="locationError" class="organization-error" role="alert">
-            {{ locationError }}
-            <button type="button" @click="loadWorkLocations">Retry</button>
-          </div>
-        </div>
         <div class="section-divider" />
 
         <div class="section-title">

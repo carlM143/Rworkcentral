@@ -367,18 +367,15 @@ const clearSelection = () => {
 const save = async () => {
   if (!holiday.value) return
 
-  // Only employees inside the holiday's locations can be paid
+  // Only employees inside the holiday's locations can be paid.
+  // An empty selection is allowed: nobody is paid for this holiday
+  // (e.g. no duty and no pay at that location).
   const ids = selectedPayableIds()
-
-  if (!ids.length) {
-    error.value = 'Select at least one employee to receive holiday pay.'
-    return
-  }
 
   // Keep "all" only if the holiday was "all" and every in-location employee
   // is still ticked; any other selection is saved as an explicit list.
   const inLocationCount = employees.value.filter(emp => emp.in_location).length
-  const coverage: CoverageMode = mode.value === 'all' && ids.length === inLocationCount ? 'all' : 'only'
+  const coverage: CoverageMode = mode.value === 'all' && ids.length > 0 && ids.length === inLocationCount ? 'all' : 'only'
 
   const target = holiday.value
   error.value = ''
@@ -394,7 +391,12 @@ const save = async () => {
     employees.value = response.data.employees ?? []
     applyCoverage(response.data)
 
-    success('Coverage Saved', `Holiday coverage for "${target.holiday_name}" was successfully updated.`)
+    success(
+      'Coverage Saved',
+      ids.length
+        ? `Holiday coverage for "${target.holiday_name}" was successfully updated.`
+        : `No employees will receive holiday pay for "${target.holiday_name}".`,
+    )
   } catch (problem) {
     error.value = api.getErrorMessage(problem, 'Unable to save coverage.')
   }

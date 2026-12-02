@@ -7,6 +7,9 @@ defineProps<{
   loading: boolean
   sending: boolean
   deleting: boolean
+  /** Delete drafts (Individual Payroll › Create) and send payslips (Send Payslips); default: allowed. */
+  canDelete?: boolean
+  canSend?: boolean
 }>()
 
 defineEmits<{
@@ -46,7 +49,7 @@ const sentDate = (value?: string | null) => {
     empty-title="No individual payroll records found"
     empty-description="Generate individual payroll for eligible employees to populate this list."
   >
-    <template #toolbar>
+    <template v-if="canDelete !== false" #toolbar>
       <div class="toolbar-actions">
         <AppButton
           variant="secondary"
@@ -99,7 +102,7 @@ const sentDate = (value?: string | null) => {
         </td>
         <td class="text-right">
           <button
-            v-if="row.status === 'finalized'"
+            v-if="row.status === 'finalized' && canSend !== false"
             type="button"
             class="view-btn"
             :disabled="sending"
@@ -119,8 +122,8 @@ const sentDate = (value?: string | null) => {
           >
             <Eye :size="15" />
           </button>
-                      <button
-            v-if="row.status === 'draft'"
+          <button
+            v-if="row.status === 'draft' && canDelete !== false"
             type="button"
             class="view-btn danger"
             :disabled="deleting"

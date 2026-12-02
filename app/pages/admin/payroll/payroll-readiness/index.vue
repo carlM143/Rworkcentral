@@ -31,6 +31,12 @@ import ConfirmationModal from '~/components/ui/ConfirmationModal.vue'
 const route = useRoute()
 const router = useRouter()
 const { success, error: showError } = useToast()
+const { can } = useAuth()
+
+// Roles & Permissions › Payroll › Payroll Processing
+const canOpenPeriod = computed(() => can('payroll', 'processing.open'))
+const canRunPayroll = computed(() => can('payroll', 'processing.generate'))
+const canFinalizePayroll = computed(() => can('payroll', 'processing.finalize'))
 
 const readinessApi = usePayrollReadiness()
 const periodApi = usePayrollPeriod()
@@ -349,6 +355,8 @@ onMounted(async () => {
 
     <template v-else-if="readiness && period">
       <div class="period-card">
+        <!-- Top row: period info (left) and actions (right) -->
+        <div class="period-top">
         <div class="period-info">
           <span class="eyebrow">Payroll period</span>
           <h2>{{ period.period_name || `Payroll Period #${period.id}` }}</h2>
@@ -372,7 +380,7 @@ onMounted(async () => {
           </AppButton>
 
           <AppButton
-            v-if="periodStatus === 'draft'"
+            v-if="periodStatus === 'draft' && canOpenPeriod"
             :icon="PlayCircle"
             :disabled="updatingStatus"
             @click="changePeriodStatus('open')"
@@ -382,7 +390,7 @@ onMounted(async () => {
 
           <template v-else-if="periodStatus === 'open' || periodStatus === 'processing'">
             <AppButton
-              v-if="periodStatus === 'open'"
+              v-if="periodStatus === 'open' && canOpenPeriod"
               variant="secondary"
               :disabled="updatingStatus || generating"
               @click="changePeriodStatus('draft')"
@@ -391,7 +399,7 @@ onMounted(async () => {
             </AppButton>
 
             <AppButton
-              v-if="periodStatus === 'processing'"
+              v-if="periodStatus === 'processing' && canFinalizePayroll"
               variant="secondary"
               :icon="Lock"
               :disabled="finalizing || generating"
@@ -401,6 +409,7 @@ onMounted(async () => {
             </AppButton>
 
             <AppButton
+              v-if="canRunPayroll"
               :icon="Calculator"
               :disabled="!canGenerate || generating || finalizing"
               :title="canGenerate ? '' : 'Fix all blockers before generating payroll.'"
@@ -412,6 +421,14 @@ onMounted(async () => {
             </AppButton>
           </template>
         </div>
+        </div>
+
+        <!-- Accountability: always its own row under the period info, left-aligned -->
+        <PayrollPeriodAccountability
+          class="period-accountability"
+          :period-id="period.id"
+          :accountability="period.accountability"
+        />
       </div>
 
       <div
@@ -603,9 +620,7 @@ onMounted(async () => {
 
 .period-card {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 14px;
   margin-bottom: 12px;
   padding: 18px;
@@ -638,6 +653,18 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.period-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.period-actions {
+  flex-wrap: wrap;
 }
 
 .alert {

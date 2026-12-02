@@ -9,15 +9,18 @@ import {
 
 import type {
   PayrollGroup,
+  PayrollGroupAction,
 } from '~/types/payroll/payroll-groups/payrollGroup'
 
 defineProps<{
   group: PayrollGroup
+  /** Actions the user may use (Roles & Permissions). */
+  allowed: PayrollGroupAction[]
 }>()
 
 const emit = defineEmits<{
   select: [
-    action: 'view' | 'edit' | 'employees' | 'delete',
+    action: PayrollGroupAction,
     group: PayrollGroup,
   ]
 }>()
@@ -54,7 +57,7 @@ const toggle = () => {
 }
 
 const select = (
-  action: 'view' | 'edit' | 'employees' | 'delete',
+  action: PayrollGroupAction,
   group: PayrollGroup,
 ) => {
   close()
@@ -107,30 +110,32 @@ onBeforeUnmount(() => {
         :style="{ top: `${menuPosition.top}px`, left: `${menuPosition.left}px` }"
         @click.stop
       >
-        <button @click="select('view', group)">
+        <button v-if="allowed.includes('view')" @click="select('view', group)">
           <Eye :size="14" />
           View Details
         </button>
 
-        <button @click="select('edit', group)">
+        <button v-if="allowed.includes('edit')" @click="select('edit', group)">
           <PencilLine :size="14" />
           Edit Group
         </button>
 
-        <button @click="select('employees', group)">
+        <button v-if="allowed.includes('employees')" @click="select('employees', group)">
           <Users :size="14" />
           Manage Employees
         </button>
 
-        <div class="divider" />
+        <template v-if="allowed.includes('delete')">
+          <div v-if="allowed.length > 1" class="divider" />
 
-        <button
-          class="danger"
-          @click="select('delete', group)"
-        >
-          <Trash2 :size="14" />
-          Delete Group
-        </button>
+          <button
+            class="danger"
+            @click="select('delete', group)"
+          >
+            <Trash2 :size="14" />
+            Delete Group
+          </button>
+        </template>
       </div>
     </Teleport>
   </div>
