@@ -185,7 +185,7 @@ export const ADMIN_MENU: AdminMenuItem[] = [
       { label: 'Pag-IBIG Report', to: '/admin/reports/pagibig', access: a('reports', 'government.view') },
       { label: 'PhilHealth Report', to: '/admin/reports/philhealth', access: a('reports', 'government.view') },
       { label: 'Wage Compliance', to: '/admin/reports/wage-compliance', access: a('reports', 'wage_compliance.view') },
-      { label: 'Withholding Tax Report', to: '/admin/reports/withholding-tax', access: a('reports', 'withholding_tax.view') },
+      // { label: 'Withholding Tax Report', to: '/admin/reports/withholding-tax', access: a('reports', 'withholding_tax.view') },
     ],
   },
 ]
