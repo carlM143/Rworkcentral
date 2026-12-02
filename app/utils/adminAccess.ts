@@ -83,6 +83,7 @@ export const ADMIN_MENU: AdminMenuItem[] = [
       { label: 'Pay Periods', to: '/admin/payroll/payroll-period', access: a('payroll', 'pay_periods.view') },
       { label: 'Payroll Readiness', to: '/admin/payroll/payroll-readiness', access: a('payroll', 'readiness.view') },
       { label: 'Employee Payroll', to: '/admin/payroll/employee-payroll', access: a('payroll', 'employee_payroll.view') },
+      { label: 'Individual Payroll', to: '/admin/payroll/individual-payroll', access: a('payroll', 'employee_payroll.view') },
       { label: 'Payroll History', to: '/admin/payroll/payroll-history', access: a('payroll', 'history.view') },
       { label: 'Withholding Tax', to: '/admin/payroll/withholding-tax', access: a('payroll', 'withholding_tax.view') },
     ],

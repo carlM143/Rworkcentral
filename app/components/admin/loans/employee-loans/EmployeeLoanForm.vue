@@ -9,8 +9,9 @@ import {
   watch,
 } from 'vue'
 
-import type {
-  EmployeeLoanPayload,
+import {
+  type EmployeeLoanPayload,
+  monthlyDeductionFor,
 } from '~/types/loans/employee-loans/employeeLoan'
 
 interface RawEmployee {
@@ -66,13 +67,18 @@ const emit = defineEmits<{
 
 const { $api } = useNuxtApp()
 
-// Cutoff percents are always set in the form (optional only in the API payload)
-const form = reactive<EmployeeLoanPayload & { first_cutoff_percent: number, second_cutoff_percent: number }>({
+// Cutoff percents and deduction are always set in the form (optional only in the API payload)
+const form = reactive<EmployeeLoanPayload & {
+  deduction_amount: number
+  first_cutoff_percent: number
+  second_cutoff_percent: number
+}>({
   employee_id: 0,
   loan_type_id: 0,
   loan_reference_no: '',
   principal_amount: 0,
   total_payable_amount: 0,
+  term_months: 0,
   deduction_amount: 0,
   // Default: whole monthly deduction on the 1st cutoff (same as the backend)
   first_cutoff_percent: 100,
@@ -128,16 +134,67 @@ const syncSelectedEmployee = () => {
   }
 }
 
+// Monthly deduction that pays off the total within the term (same rounding as the backend)
+const suggestedDeduction = computed(() =>
+  monthlyDeductionFor(Number(form.total_payable_amount) || 0, Number(form.term_months) || 0),
+)
+
+// True once the admin types their own monthly deduction; otherwise it follows the term.
+const deductionManual = ref(false)
+
 watch(
   () => props.initial,
   (value) => {
     if (value) {
       Object.assign(form, value)
+      form.deduction_amount = Number(value.deduction_amount ?? 0)
+      // Keep a saved deduction that differs from the computed one
+      deductionManual.value =
+        form.deduction_amount > 0 &&
+        Math.abs(form.deduction_amount - suggestedDeduction.value) >= 0.005
       syncSelectedEmployee()
     }
   },
   { immediate: true },
 )
+
+watch(suggestedDeduction, (value) => {
+  if (!deductionManual.value) {
+    form.deduction_amount = value
+  }
+})
+
+const handleDeductionInput = () => {
+  deductionManual.value = true
+}
+
+const useSuggestedDeduction = () => {
+  deductionManual.value = false
+  form.deduction_amount = suggestedDeduction.value
+}
+
+const termValid = computed(() => {
+  const months = Number(form.term_months)
+  return Number.isInteger(months) && months >= 1 && months <= 600
+})
+
+// Backend rule: deduction_amount × term_months must cover total_payable_amount
+const deductionCoversTerm = computed(() => {
+  if (!termValid.value) return true
+
+  const covered = Math.round(Number(form.deduction_amount) * Number(form.term_months) * 100)
+  return covered >= Math.round(Number(form.total_payable_amount) * 100)
+})
+
+// Months actually needed at the current monthly deduction
+const monthsNeeded = computed(() => {
+  const deduction = Number(form.deduction_amount)
+  const payable = Number(form.total_payable_amount)
+
+  if (deduction <= 0 || payable <= 0) return 0
+
+  return Math.ceil(Math.round((payable / deduction) * 10000) / 10000)
+})
 
 const filteredEmployees = computed(() => {
   const term = employeeSearch.value.trim().toLowerCase()
@@ -193,8 +250,10 @@ const valid = computed(() => {
     form.loan_reference_no.trim().length > 0 &&
     principal > 0 &&
     payable >= principal &&
+    termValid.value &&
     deduction > 0 &&
     deduction <= payable &&
+    deductionCoversTerm.value &&
     scheduleTotalsHundred.value &&
     Boolean(form.loan_date) &&
     Boolean(form.deduction_start_date) &&
@@ -211,6 +270,7 @@ const submit = () => {
     loan_reference_no: form.loan_reference_no.trim().toUpperCase(),
     principal_amount: Number(form.principal_amount),
     total_payable_amount: Number(form.total_payable_amount),
+    term_months: Number(form.term_months),
     deduction_amount: Number(form.deduction_amount),
     first_cutoff_percent: Number(form.first_cutoff_percent ?? 100),
     second_cutoff_percent: Number(form.second_cutoff_percent ?? 0),
@@ -381,6 +441,28 @@ onUnmounted(() => {
           />
         </div>
 
+        <!-- TERM -->
+        <div class="form-group">
+          <label for="loan-term">Payment Term (Months) <span>*</span></label>
+          <input
+            id="loan-term"
+            v-model.number="form.term_months"
+            type="number"
+            step="1"
+            min="1"
+            max="600"
+            placeholder="e.g. 12"
+            :disabled="busy"
+            required
+          />
+          <small
+            v-if="form.term_months && !termValid"
+            class="field-error"
+          >
+            Enter a whole number of months from 1 to 600.
+          </small>
+        </div>
+
         <!-- DEDUCTION -->
         <div class="form-group">
           <label for="loan-deduction">Monthly Deduction Amount <span>*</span></label>
@@ -392,7 +474,29 @@ onUnmounted(() => {
             min="0.01"
             :disabled="busy"
             required
+            @input="handleDeductionInput"
           />
+          <small v-if="!deductionCoversTerm" class="field-error">
+            Too small to pay off the loan in {{ form.term_months }} month(s).
+            It must be at least {{ formatMoney(suggestedDeduction) }}.
+          </small>
+          <small v-else-if="termValid && suggestedDeduction > 0" class="field-hint">
+            <template v-if="deductionManual">
+              Custom amount · paid off in {{ monthsNeeded }} month(s).
+              <button
+                type="button"
+                class="link-button"
+                :disabled="busy"
+                @click="useSuggestedDeduction"
+              >
+                Use {{ formatMoney(suggestedDeduction) }}
+              </button>
+            </template>
+            <template v-else>
+              Computed from the term: {{ formatMoney(form.total_payable_amount) }}
+              ÷ {{ form.term_months }} month(s).
+            </template>
+          </small>
         </div>
 
         <!-- LOAN DATE -->
@@ -571,6 +675,35 @@ onUnmounted(() => {
 .form-group input::placeholder,
 .form-group textarea::placeholder {
   color: var(--text-muted);
+}
+
+.field-hint,
+.field-error {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.field-hint {
+  color: var(--text-muted);
+}
+
+.field-error {
+  color: var(--red, #ef4444);
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.link-button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
 }
 
 .employee-options {

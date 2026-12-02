@@ -33,6 +33,13 @@ export interface EmployeeLoan {
   /** Monthly deduction; split between the two cutoffs by the percents below. */
   deduction_amount: LoanMoney
 
+  /** Payment term in months. Null for loans created before terms existed. */
+  term_months: number | null
+  /** Months already covered by payments (term_months - remaining_months). Null when there is no term. */
+  months_paid: number | null
+  /** Months of deductions left, based on the outstanding balance. */
+  remaining_months: number
+
   /** Percent of the monthly deduction taken on the 1st cutoff (first + second = 100). */
   first_cutoff_percent: number
   /** Percent of the monthly deduction taken on the 2nd cutoff. */
@@ -74,7 +81,14 @@ export interface EmployeeLoanPayload {
   loan_reference_no: string
   principal_amount: number
   total_payable_amount: number
-  deduction_amount: number
+  /** Payment term in months (1–600). Required by the backend. */
+  term_months: number
+  /**
+   * Monthly deduction. Optional: when omitted the backend computes
+   * total_payable_amount / term_months (rounded up to the centavo).
+   * When given, deduction_amount × term_months must cover total_payable_amount.
+   */
+  deduction_amount?: number | null
   /** Optional on create (backend default 100 / 0); must total 100 with second_cutoff_percent. */
   first_cutoff_percent?: number
   second_cutoff_percent?: number
@@ -83,6 +97,10 @@ export interface EmployeeLoanPayload {
   remarks: string | null
   status: boolean
 }
+
+/** Same as the backend EmployeeLoan::monthlyDeductionFor: pays off the total in `months`, rounded up to the centavo. */
+export const monthlyDeductionFor = (totalPayable: number, months: number): number =>
+  months > 0 ? Math.ceil(Math.round((totalPayable / months) * 100 * 10000) / 10000) / 100 : 0
 
 /** PATCH /admin/employee-loans/{id}/deduction-schedule */
 export interface EmployeeLoanDeductionSchedulePayload {

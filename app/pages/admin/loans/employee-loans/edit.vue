@@ -56,14 +56,22 @@ const getErrorMessage = (error: unknown): string => {
 const initialForm = computed<EmployeeLoanPayload | undefined>(() => {
   if (!loan.value) return undefined
 
+  const payable = Number(loan.value.total_payable_amount)
+  const deduction = Number(loan.value.deduction_amount)
+
+  // Older loans have no term yet (required now): use the months the current deduction takes
+  const termMonths = loan.value.term_months ??
+    (deduction > 0 ? Math.ceil(Math.round((payable / deduction) * 10000) / 10000) : 0)
+
   return {
     employee_id: loan.value.employee_id,
     loan_type_id: loan.value.loan_type_id,
     loan_reference_no: loan.value.loan_reference_no,
 
     principal_amount: Number(loan.value.principal_amount),
-    total_payable_amount: Number(loan.value.total_payable_amount),
-    deduction_amount: Number(loan.value.deduction_amount),
+    total_payable_amount: payable,
+    term_months: termMonths,
+    deduction_amount: deduction,
     // Older loans (before the deduction schedule) default to the 1st cutoff
     first_cutoff_percent: Number(loan.value.first_cutoff_percent ?? 100),
     second_cutoff_percent: Number(loan.value.second_cutoff_percent ?? 0),

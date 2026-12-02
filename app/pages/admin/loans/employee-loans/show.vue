@@ -184,6 +184,9 @@ onMounted(() => void loadLoan())
           <div><span>Total Payable</span><strong>{{ formatMoney(loan.total_payable_amount) }}</strong></div>
           <div><span>Opening Balance</span><strong>{{ formatMoney(loan.opening_balance) }}</strong></div>
           <div><span>Monthly Deduction</span><strong>{{ formatMoney(loan.deduction_amount) }}</strong></div>
+          <div><span>Payment Term</span><strong>{{ loan.term_months ? `${loan.term_months} month${loan.term_months === 1 ? '' : 's'}` : '—' }}</strong></div>
+          <div v-if="loan.months_paid !== null && loan.months_paid !== undefined"><span>Months Paid</span><strong>{{ loan.months_paid }}<template v-if="loan.term_months"> of {{ loan.term_months }}</template></strong></div>
+          <div v-if="loan.remaining_months !== undefined"><span>Remaining Months</span><strong>{{ loan.remaining_months }}</strong></div>
           <div v-if="loan.total_paid !== undefined"><span>Total Paid</span><strong>{{ formatMoney(loan.total_paid) }}</strong></div>
           <div v-if="loan.current_balance !== undefined"><span>Current Balance</span><strong>{{ formatMoney(loan.current_balance) }}</strong></div>
         </div>

@@ -45,7 +45,7 @@ const formatDate = (value: string | null) => {
     description="View and manage employee loan records and scheduled deductions."
     :has-rows="loans.length > 0"
     :loading="loading"
-    min-width="1130px"
+    min-width="1230px"
     empty-title="No employee loans found"
     empty-description="No loan records match your current filters."
   >
@@ -56,6 +56,7 @@ const formatDate = (value: string | null) => {
       <th>Principal</th>
       <th>Total Payable</th>
       <th>Monthly Deduction</th>
+      <th>Term</th>
       <th>Deduction Starts</th>
       <th>Status</th>
       <th class="action-column">Actions</th>
@@ -105,6 +106,17 @@ const formatDate = (value: string | null) => {
         <td class="money-cell">
           {{ formatMoney(loan.deduction_amount) }}
           <small class="schedule-label">{{ loan.deduction_schedule || '1st cutoff only' }}</small>
+        </td>
+
+        <td class="term-cell">
+          <template v-if="loan.term_months">
+            {{ loan.term_months }} mo.
+            <small class="schedule-label">{{ loan.remaining_months ?? 0 }} mo. left</small>
+          </template>
+          <template v-else>
+            —
+            <small v-if="loan.remaining_months" class="schedule-label">{{ loan.remaining_months }} mo. left</small>
+          </template>
         </td>
 
         <td class="date-cell">
@@ -170,8 +182,13 @@ const formatDate = (value: string | null) => {
   font-weight: 400;
 }
 
-.date-cell {
+.date-cell,
+.term-cell {
   white-space: nowrap;
+}
+
+.term-cell {
+  font-variant-numeric: tabular-nums;
 }
 
 .action-column {

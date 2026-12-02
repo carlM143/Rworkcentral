@@ -13,8 +13,13 @@ defineEmits<{
   reset: []
 }>()
 
-const transactionTypes = ['disbursement', 'repayment', 'payroll_deduction', 'adjustment']
-const statuses = ['pending', 'posted', 'completed', 'approved', 'cancelled', 'failed']
+// Values accepted by GET /admin/employee-loan-transactions
+const transactionTypes = ['payroll_deduction', 'manual_payment', 'adjustment', 'reversal']
+// status is a boolean in the API (1 = posted, 0 = voided)
+const statuses = [
+  { value: '1', label: 'Posted' },
+  { value: '0', label: 'Voided' },
+]
 const perPageOptions = [10, 15, 25, 50, 100]
 
 const label = (value: string) =>
@@ -40,14 +45,10 @@ const label = (value: string) =>
 
     <label>
       <span>Transaction Type</span>
-      <input
-        v-model="filters.transaction_type"
-        list="transaction-type-options"
-        placeholder="All transaction types"
-      >
-      <datalist id="transaction-type-options">
+      <select v-model="filters.transaction_type">
+        <option value="">All transaction types</option>
         <option v-for="option in transactionTypes" :key="option" :value="option">{{ label(option) }}</option>
-      </datalist>
+      </select>
     </label>
 
     <label>
@@ -62,10 +63,10 @@ const label = (value: string) =>
 
     <label>
       <span>Status</span>
-      <input v-model="filters.status" list="transaction-status-options" placeholder="All statuses">
-      <datalist id="transaction-status-options">
-        <option v-for="option in statuses" :key="option" :value="option">{{ label(option) }}</option>
-      </datalist>
+      <select v-model="filters.status">
+        <option value="">All statuses</option>
+        <option v-for="option in statuses" :key="option.value" :value="option.value">{{ option.label }}</option>
+      </select>
     </label>
 
     <label>

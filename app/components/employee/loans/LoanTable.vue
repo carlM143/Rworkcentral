@@ -19,6 +19,7 @@ const columns = [
   { key: 'paid', label: 'Paid', align: 'right' as const, hideOnMobile: true },
   { key: 'outstanding', label: 'Outstanding', align: 'right' as const },
   { key: 'installment', label: 'Installment', align: 'right' as const },
+  { key: 'remaining', label: 'Remaining', align: 'right' as const, hideOnMobile: true },
   { key: 'status', label: 'Status' },
 ]
 
@@ -54,6 +55,10 @@ const loanOf = (row: Record<string, unknown>) => row.loan as EmployeeLoanRecord
     <template #cell-installment="{ row }">
       {{ money(loanOf(row).summary.status === 'Active' ? Math.min(loanOf(row).installment, loanOf(row).summary.outstanding) : 0) }}
       <small>{{ loanOf(row).summary.status === 'Active' ? loanFrequencyLabel(loanOf(row).frequency) : loanOf(row).summary.status }}</small>
+    </template>
+    <template #cell-remaining="{ row }">
+      {{ loanOf(row).remaining_months ? `${loanOf(row).remaining_months} mo.` : '—' }}
+      <small v-if="loanOf(row).term_months">of {{ loanOf(row).term_months }} mo. term</small>
     </template>
     <template #cell-status="{ row }">
       <span class="loan-status" :class="statusClass(loanOf(row).summary.status)">{{ loanOf(row).summary.status }}</span>

@@ -133,7 +133,15 @@ const amountText = (payment: EmployeeLoanPayment) =>
               <small class="cutoff-split">1st cutoff {{ money(loan.first_cutoff_amount ?? 0) }} · 2nd cutoff {{ money(loan.second_cutoff_amount ?? 0) }}</small>
             </dd>
           </div>
-          <div><dt>Remaining Deductions</dt><dd>{{ loan.remaining_installments || '—' }}</dd></div>
+          <div><dt>Payment Term</dt><dd>{{ loan.term_months ? `${loan.term_months} month${loan.term_months === 1 ? '' : 's'}` : '—' }}</dd></div>
+          <div v-if="loan.months_paid !== null && loan.months_paid !== undefined">
+            <dt>Months Paid</dt>
+            <dd>{{ loan.months_paid }}<template v-if="loan.term_months"> of {{ loan.term_months }}</template></dd>
+          </div>
+          <div>
+            <dt>Remaining Months</dt>
+            <dd>{{ loan.remaining_months ? `${loan.remaining_months} month${loan.remaining_months === 1 ? '' : 's'}` : '—' }}</dd>
+          </div>
           <div><dt>Repayment Method</dt><dd>{{ loan.method }}</dd></div>
           <div><dt>Loan Date</dt><dd>{{ date(loan.loan_date) }}</dd></div>
           <div><dt>Deductions Start</dt><dd>{{ date(loan.deduction_start_date) }}</dd></div>

@@ -42,6 +42,13 @@ export interface EmployeeLoanRecord {
   deduction_start_date: string | null
   /** Payment date of the next payroll; null when not active or no upcoming payroll period. */
   next_due_date: string | null
+  /** Payment term in months; null for loans created before terms existed. */
+  term_months: number | null
+  /** Months already covered by payments; null when the loan has no term. */
+  months_paid: number | null
+  /** Months of deductions left, based on the outstanding balance. */
+  remaining_months: number
+  /** Same as remaining_months while Active, otherwise 0. */
   remaining_installments: number
   remarks: string | null
   summary: EmployeeLoanSummary
