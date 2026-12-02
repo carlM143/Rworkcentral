@@ -54,6 +54,15 @@ export interface ManualTimeEntry {
 
   encodedBy: string
   encodedAt: string
+  updatedAt?: string
+
+  // Attendance computation from Laravel time_logs (minutes)
+  rawLateMinutes?: number
+  gracePeriodMinutes?: number
+  chargeableLateMinutes?: number
+  undertimeMinutes?: number
+  workedMinutes?: number
+  source?: string
 
   validatedBy?: string
   validatedAt?: string

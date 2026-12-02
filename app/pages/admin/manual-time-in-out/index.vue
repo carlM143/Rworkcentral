@@ -9,7 +9,6 @@ import {
 import ManualTimeStats from '~/components/admin/timekeeping/manual-time-in-out/ManualTimeStats.vue'
 import ManualTimeFilters from '~/components/admin/timekeeping/manual-time-in-out/ManualTimeFilters.vue'
 import ManualTimeTable from '~/components/admin/timekeeping/manual-time-in-out/ManualTimeTable.vue'
-import ManualTimeDetailsModal from '~/components/admin/timekeeping/manual-time-in-out/ManualTimeDetailsModal.vue'
 
 import type {
   ManualTimeEntry,
@@ -54,18 +53,9 @@ const { info } = useToast()
 // VIEW DETAILS
 // =============================================
 
-const detailsModalOpen = ref(false)
-
-const selectedEntry = ref<ManualTimeEntry | null>(null)
-
+// Details open on their own page: /admin/manual-time-in-out/:id
 const handleView = (entry: ManualTimeEntry) => {
-  selectedEntry.value = entry
-  detailsModalOpen.value = true
-}
-
-const closeDetails = () => {
-  detailsModalOpen.value = false
-  selectedEntry.value = null
+  router.push(`/admin/manual-time-in-out/${entry.id}`)
 }
 
 // =============================================
@@ -205,50 +195,22 @@ const handleBack = () => {
       @reset="resetFilters"
     />
 
-    <!-- TABLE LOADING -->
-
-    <div v-if="loading" class="manual-loading">
-      Loading manual attendance records...
-    </div>
-
-    <!-- TABLE -->
+    <!-- TABLE + PAGINATION (shared BaseDataTable / BaseTableFooter) -->
 
     <ManualTimeTable
-      v-else
+      v-model:page="currentPage"
       :entries="paginatedEntries"
+      :loading="loading"
+      :showing-from="showingFrom"
+      :showing-to="showingTo"
+      :total-items="filteredEntries.length"
+      :total-pages="totalPages"
       @view="handleView"
       @edit="handleEdit"
       @validate="handleValidate"
       @employee="handleEmployee"
       @time-log="handleTimeLog"
       @cancel="handleCancel"
-    />
-
-    <!-- PAGINATION -->
-
-    <div class="table-footer">
-      <p>
-        Showing
-        <strong>
-          {{ showingFrom }}–{{ showingTo }}
-        </strong>
-        of
-        <strong>{{ filteredEntries.length }}</strong>
-        manual time entries
-      </p>
-
-      <AppPagination
-        v-model="currentPage"
-        :total-pages="totalPages"
-      />
-    </div>
-
-    <!-- VIEW DETAILS ONLY -->
-
-    <ManualTimeDetailsModal
-      :open="detailsModalOpen"
-      :entry="selectedEntry"
-      @close="closeDetails"
     />
   </section>
 </template>
@@ -286,25 +248,6 @@ const handleBack = () => {
   flex-wrap: wrap;
 }
 
-.table-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 13px 3px 0;
-}
-
-.table-footer p {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 10px;
-}
-
-.table-footer strong {
-  color: var(--text-primary);
-  font-weight: 650;
-}
-
 .manual-api-error {
   display: flex;
   align-items: center;
@@ -328,27 +271,10 @@ const handleBack = () => {
   cursor: pointer;
 }
 
-.manual-loading {
-  display: flex;
-  min-height: 180px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--bg-card);
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
 @media (max-width: 650px) {
   .header-actions {
     width: 100%;
     align-items: stretch;
-    flex-direction: column;
-  }
-
-  .table-footer {
-    align-items: flex-start;
     flex-direction: column;
   }
 }

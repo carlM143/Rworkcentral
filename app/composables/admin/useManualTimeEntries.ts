@@ -166,6 +166,16 @@ export const useManualTimeEntries = () => {
       encodedAt:
         record.created_at ?? '',
 
+      updatedAt: record.updated_at ?? undefined,
+
+      // Attendance computation from time_logs
+      rawLateMinutes: record.raw_late_minutes ?? 0,
+      gracePeriodMinutes: record.grace_period_minutes ?? 0,
+      chargeableLateMinutes: record.chargeable_late_minutes ?? 0,
+      undertimeMinutes: record.undertime_minutes ?? 0,
+      workedMinutes: record.worked_minutes ?? 0,
+      source: record.source,
+
       validatedBy: undefined,
       validatedAt: undefined,
     }
@@ -462,6 +472,8 @@ const updateManualAttendance = async (
   
 return {
   entries,
+  // Employee directory used for department/position (loads on mount)
+  employees,
   loading,
   error: fetchError,
 
