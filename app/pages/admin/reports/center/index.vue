@@ -36,7 +36,7 @@ interface ReportCard {
 }
 
 const REPORTS: ReportCard[] = [
-  { title: 'Attendance Reports', description: 'Daily and period attendance, late, undertime, absences and time log issues.', to: '/admin/reports/attendance', icon: Clock3, privilege: 'attendance.view', summary: 'attendance', group: 'Time & Attendance', tone: 'blue' },
+  { title: 'Attendance Reports', description: 'Employees with perfect attendance for a month: no late, undertime or absence.', to: '/admin/reports/attendance', icon: Clock3, privilege: 'attendance.view', summary: 'attendance', group: 'Time & Attendance', tone: 'blue' },
   { title: 'Payroll Reports', description: 'Payroll register of a pay period with earnings, deductions, net pay and a department summary.', to: '/admin/reports/payroll', icon: WalletCards, privilege: 'payroll.view', summary: 'payroll', group: 'Payroll', tone: 'green' },
   { title: '13th Month Pay', description: 'Basic salary earned in the year ÷ 12 per employee (PD 851), with the Dec 24 deadline.', to: '/admin/13th-month-pay', icon: Gift, privilege: 'thirteenth_month.view', summary: 'thirteenth_month', group: 'Payroll', tone: 'purple' },
   { title: 'SSS Report', description: 'Monthly employee, employer and EC contributions for SSS remittance.', to: '/admin/reports/sss', icon: ShieldCheck, privilege: 'government.view', summary: 'government', group: 'Government Remittances', tone: 'blue' },

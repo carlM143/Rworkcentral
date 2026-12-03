@@ -17,6 +17,7 @@ import {
 import { ADMIN_MENU, SYSTEM_MENU, type AdminMenuChild, type AdminMenuItem } from '~/utils/adminAccess'
 
 import NotificationBell from '~/components/admin/notifications/NotificationBell.vue'
+import AppConfirmHost from '~/components/shared/AppConfirmHost.vue'
 import { useCompanyApi } from '~/composables/admin/settings/useCompanyApi'
 
 const route = useRoute()
@@ -753,6 +754,9 @@ onBeforeUnmount(() => {
         <slot v-else />
       </main>
     </div>
+
+    <!-- Shared confirmation modal for useConfirm() -->
+    <AppConfirmHost />
   </div>
 </template>
 

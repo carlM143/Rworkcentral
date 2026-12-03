@@ -88,7 +88,15 @@ const activeType = ref<ApprovalRequestType>('leave')
 
 const isDirty = computed(() => !!workflow.value && JSON.stringify(workflow.value) !== snapshot.value)
 
-const confirmLeave = () => !isDirty.value || window.confirm('You have unsaved changes for this department. Discard them?')
+const { confirm } = useConfirm()
+
+const confirmLeave = async () => !isDirty.value || await confirm({
+  title: 'Discard unsaved changes?',
+  message: `Your changes for ${department.value?.department_name ?? 'this department'} have not been saved.`,
+  confirmText: 'Discard',
+  cancelText: 'Keep editing',
+  variant: 'warning',
+})
 
 const loadWorkflow = async () => {
   workflow.value = null
@@ -105,19 +113,16 @@ const loadWorkflow = async () => {
 }
 
 // Switching company or department asks first when there are unsaved changes
-const onCompanyChange = (event: Event) => {
+const onCompanyChange = async (event: Event) => {
   const select = event.target as HTMLSelectElement
   const id = Number(select.value) || null
   if (id === companyId.value) return
-  if (!confirmLeave()) {
-    select.value = String(companyId.value ?? '') // keep the current company shown
-    return
-  }
-  companyId.value = id
+  select.value = String(companyId.value ?? '') // keep the current company shown until confirmed
+  if (await confirmLeave()) companyId.value = id
 }
 
-const selectDepartment = (id: number | null) => {
-  if (id === departmentId.value || !confirmLeave()) return
+const selectDepartment = async (id: number | null) => {
+  if (id === departmentId.value || !(await confirmLeave())) return
   departmentId.value = id
 }
 
@@ -157,8 +162,24 @@ const addLevel = () => {
   flow.value.levels.push(newApprovalLevel(departmentId.value))
 }
 
-const removeLevel = (index: number) => {
-  flow.value?.levels.splice(index, 1)
+// Ask only when the level already has positions (an empty level is removed right away)
+const removeLevel = async (index: number) => {
+  const level = flow.value?.levels[index]
+  if (!level) return
+  if (level.position_ids.length) {
+    const later = (flow.value?.levels.length ?? 0) > index + 1
+    const ok = await confirm({
+      title: `Remove Level ${index + 1}?`,
+      message: `Its ${level.position_ids.length} approver position(s) for ${meta.value.label} will be removed.`
+        + (later ? '\nThe levels after it move up one step.' : ''),
+      confirmText: 'Remove level',
+      variant: 'danger',
+    })
+    if (!ok) return
+  }
+  // Find it again: the list may have changed while the modal was open
+  const at = flow.value?.levels.findIndex(l => l.id === level.id) ?? -1
+  if (at >= 0) flow.value?.levels.splice(at, 1)
 }
 
 const flowError = (type: ApprovalRequestType) => {
@@ -177,9 +198,14 @@ const flowState = (type: ApprovalRequestType) => {
 }
 
 // Copy the current chain to every other request type
-const applyToAll = () => {
+const applyToAll = async () => {
   if (!workflow.value || !flow.value) return
-  if (!window.confirm(`Use the ${meta.value.label} chain for every request type in ${department.value?.department_name}?`)) return
+  const ok = await confirm({
+    title: 'Use this chain for all request types?',
+    message: `The ${meta.value.label} approvers will replace the approvers of every other request type in ${department.value?.department_name}.`,
+    confirmText: 'Apply to all',
+  })
+  if (!ok || !workflow.value || !flow.value) return
   const source = JSON.parse(JSON.stringify(flow.value))
   workflow.value.flows = workflow.value.flows.map(f => ({
     ...JSON.parse(JSON.stringify(source)),
@@ -191,9 +217,21 @@ const applyToAll = () => {
 const copyFromId = ref<number | null>(null)
 const copyFrom = async () => {
   if (!workflow.value || !companyId.value || !copyFromId.value) return
-  const source = await api.load(companyId.value, copyFromId.value)
+  const sourceName = departments.value.find(d => d.id === copyFromId.value)?.department_name ?? 'the department'
+  const sourceId = copyFromId.value
+
+  const ok = await confirm({
+    title: `Copy setup from ${sourceName}?`,
+    message: `All request types of ${department.value?.department_name} will use the approvers of ${sourceName}.\nThe current setup is replaced (you can still Discard before saving).`,
+    confirmText: 'Copy setup',
+    variant: 'warning',
+  })
+  if (!ok || !workflow.value || !companyId.value) return
+
+  const source = await api.load(companyId.value, sourceId)
   workflow.value.flows = source.flows
   copyFromId.value = null
+  success('Setup copied', `Review it, then click Save Changes.`)
 }
 
 /* =====================================================
@@ -221,8 +259,15 @@ const save = async () => {
   }
 }
 
-const discard = () => {
-  workflow.value = JSON.parse(snapshot.value)
+const discard = async () => {
+  const ok = await confirm({
+    title: 'Discard your changes?',
+    message: `${department.value?.department_name ?? 'This department'} goes back to its last saved setup.`,
+    confirmText: 'Discard',
+    cancelText: 'Keep editing',
+    variant: 'warning',
+  })
+  if (ok) workflow.value = JSON.parse(snapshot.value)
 }
 </script>
 

@@ -1,5 +1,15 @@
+<!--
+  Reusable confirmation modal (admin and employee side).
+
+  Two ways to use it:
+   1. Promise style (recommended):  const { confirm } = useConfirm()
+        if (await confirm({ title: 'Delete?', variant: 'danger' })) { ... }
+      The single <AppConfirmHost /> in the layout renders it.
+   2. Directly in a template with :open / @confirm / @cancel (older pages).
+-->
 <script setup lang="ts">
-import { AlertTriangle, HelpCircle } from 'lucide-vue-next'
+import { AlertTriangle, HelpCircle, Info } from 'lucide-vue-next'
+import type { ConfirmVariant } from '~/types/confirm'
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -7,20 +17,25 @@ const props = withDefaults(defineProps<{
   message?: string
   confirmText?: string
   cancelText?: string
-  variant?: 'primary' | 'danger'
+  variant?: ConfirmVariant
   loading?: boolean
+  /** Shown under the message, e.g. when the action failed (the modal stays open). */
+  error?: string
 }>(), {
   message: '',
   confirmText: 'Confirm',
   cancelText: 'Cancel',
   variant: 'primary',
   loading: false,
+  error: '',
 })
 
 const emit = defineEmits<{
   confirm: []
   cancel: []
 }>()
+
+const confirmButton = ref<HTMLElement | null>(null)
 
 // Close with the Esc key
 const onKeydown = (e: KeyboardEvent) => {
@@ -29,6 +44,15 @@ const onKeydown = (e: KeyboardEvent) => {
 
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
+// Keyboard users land on the main action when the modal opens
+watch(() => props.open, async (open) => {
+  if (!open) return
+  await nextTick()
+  ;(confirmButton.value?.querySelector('button') ?? confirmButton.value)?.focus?.()
+})
+
+const icon = computed(() => ({ danger: AlertTriangle, warning: AlertTriangle, info: Info, primary: HelpCircle })[props.variant])
 </script>
 
 <template>
@@ -37,35 +61,34 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <div
         v-if="open"
         class="cm-overlay"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="title"
         @click.self="!loading && emit('cancel')"
       >
-        <div class="cm-card">
-          <div
-            class="cm-icon"
-            :class="`cm-icon--${variant}`"
-          >
-            <AlertTriangle
-              v-if="variant === 'danger'"
-              :size="22"
-            />
-            <HelpCircle
-              v-else
-              :size="22"
-            />
+        <div
+          class="cm-card"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="cm-title"
+          :aria-describedby="message ? 'cm-message' : undefined"
+        >
+          <div class="cm-icon" :class="`cm-icon--${variant}`">
+            <component :is="icon" :size="22" />
           </div>
 
-          <h3 class="cm-title">
+          <h3 id="cm-title" class="cm-title">
             {{ title }}
           </h3>
 
-          <p
-            v-if="message"
-            class="cm-message"
-          >
+          <p v-if="message" id="cm-message" class="cm-message">
             {{ message }}
+          </p>
+
+          <!-- Optional extra content (details, a list, a reason field...) -->
+          <div v-if="$slots.default" class="cm-body">
+            <slot />
+          </div>
+
+          <p v-if="error" class="cm-error" role="alert">
+            {{ error }}
           </p>
 
           <div class="cm-actions">
@@ -77,13 +100,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               {{ cancelText }}
             </AppButton>
 
-            <AppButton
-              :disabled="loading"
-              :class="{ 'cm-btn--danger': variant === 'danger' }"
-              @click="emit('confirm')"
-            >
-              {{ confirmText }}
-            </AppButton>
+            <span ref="confirmButton">
+              <AppButton
+                :disabled="loading"
+                :class="`cm-btn--${variant}`"
+                @click="emit('confirm')"
+              >
+                {{ loading ? 'Please wait…' : confirmText }}
+              </AppButton>
+            </span>
           </div>
         </div>
       </div>
@@ -123,14 +148,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   border-radius: 50%;
 }
 
-.cm-icon--primary {
+.cm-icon--primary,
+.cm-icon--info {
   background: rgb(59 130 246 / 12%);
   color: #3b82f6;
 }
 
-.cm-icon--danger {
+.cm-icon--warning {
   background: rgb(251 146 60 / 12%);
   color: #fb923c;
+}
+
+.cm-icon--danger {
+  background: rgb(248 113 113 / 12%);
+  color: #f87171;
 }
 
 .cm-title {
@@ -148,6 +179,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   white-space: pre-line; /* keeps the line breaks (\n) in the message */
 }
 
+.cm-body {
+  margin-top: 14px;
+  text-align: left;
+}
+
+.cm-error {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(248 113 113 / 10%);
+  color: #f87171;
+  font-size: 12px;
+}
+
 .cm-actions {
   display: flex;
   justify-content: center;
@@ -155,9 +200,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   margin-top: 22px;
 }
 
-.cm-btn--danger {
+.cm-btn--warning {
   background: #ea580c !important;
   border-color: #ea580c !important;
+}
+
+.cm-btn--danger {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
 }
 
 /* Fade + scale animation */
@@ -179,5 +229,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .cm-enter-from .cm-card,
 .cm-leave-to .cm-card {
   transform: scale(.95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-enter-active,
+  .cm-leave-active,
+  .cm-enter-active .cm-card,
+  .cm-leave-active .cm-card {
+    transition: none;
+  }
 }
 </style>

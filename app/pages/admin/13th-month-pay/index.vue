@@ -11,24 +11,23 @@ import {
   Search,
   Users,
 } from 'lucide-vue-next'
-import {
-  useThirteenthMonthReport,
-  type ThirteenthMonthResponse,
-} from '~/composables/admin/reports/useThirteenthMonthReport'
+import { useThirteenthMonthReport } from '~/composables/admin/reports/useThirteenthMonthReport'
+import type { ThirteenthMonthReportResponse } from '~/types/reports/thirteenth-month/thirteenthMonthReport'
 
 /**
- * Reports › 13th Month Pay: total basic salary earned in the year ÷ 12
- * (PD 851), from generated payroll. Read-only.
+ * Reports › 13th Month Pay: shows the calculations SAVED in Payroll › 13th Month Pay
+ * (basic salary earned in the year ÷ 12, PD 851). Nothing is calculated here. Read-only.
  */
 definePageMeta({ layout: 'admin' })
-useHead({ title: '13th Month Pay | RWorkCentral' })
+useHead({ title: '13th Month Pay Report | RWorkCentral' })
 
 const api = useThirteenthMonthReport()
 const { error: toastError } = useToast()
-const { user } = useAuth()
+const { user, can } = useAuth()
+const canOpenPayroll = computed(() => can('payroll', 'thirteenth_month.view'))
 
-const filters = reactive({ year: '' as number | '', department_id: '' as number | '', search: '', include_draft: true })
-const report = ref<ThirteenthMonthResponse | null>(null)
+const filters = reactive({ year: '' as number | '', calculation_id: '' as number | '', department_id: '' as number | '', search: '' })
+const report = ref<ThirteenthMonthReportResponse | null>(null)
 const loading = ref(true)
 
 const load = async () => {
@@ -51,13 +50,28 @@ watch(() => filters.search, () => {
   clearTimeout(timer)
   timer = setTimeout(load, 350)
 })
-watch(() => [filters.year, filters.department_id, filters.include_draft], load)
+// Another year has other saved calculations and departments
+watch(() => filters.year, () => {
+  filters.calculation_id = ''
+  filters.department_id = ''
+})
+watch(() => [filters.year, filters.calculation_id, filters.department_id], load)
+
+const calculation = computed(() => report.value?.calculation ?? null)
+const calculationLabel = (c: { company: string, payroll_group: string }) => `${c.company} · ${c.payroll_group}`
+const pickCalculation = (id: number) => {
+  filters.department_id = ''
+  filters.calculation_id = id
+}
 
 const reset = () => {
   filters.department_id = ''
   filters.search = ''
-  filters.include_draft = true
 }
+
+const savedAt = (iso: string | null | undefined) => iso
+  ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
+  : '—'
 
 const rows = computed(() => report.value?.data ?? [])
 const totals = computed(() => report.value?.totals)
@@ -80,14 +94,20 @@ const printedAt = computed(() => new Intl.DateTimeFormat('en-US', { dateStyle: '
 const printReport = () => window.print()
 
 const exportExcel = () => {
-  const header = ['Employee No.', 'Employee', 'Department', 'Position', 'Payroll Cutoffs', 'Months', 'Basic Pay', 'Absences/Late/UT', 'Basic Salary Earned', '13th Month Pay', 'Taxable Excess', 'Status']
+  const header = ['Employee No.', 'Employee', 'Department', 'Position', 'Payroll Cutoffs', 'Months', 'Basic Pay', 'Late/UT/Unpaid', 'Basic Salary Earned', '13th Month Pay', 'Taxable Excess', 'Status']
   const lines = rows.value.map(r => [
     r.emp_id, r.employee, r.department, r.position, r.payrolls, r.months, r.basic_pay, r.deductions, r.earned_basic,
-    r.thirteenth_month, r.taxable_excess, `${r.active ? 'Active' : 'Inactive'}${r.draft_payrolls ? ' · includes draft' : ''}`,
+    r.thirteenth_month, r.taxable_excess, r.active ? 'Active' : 'Separated',
   ])
   const t = totals.value
   const totalLine = t ? ['TOTAL', `${t.employees} employee(s)`, '', '', '', '', t.basic_pay, t.deductions, t.earned_basic, t.thirteenth_month, t.taxable_excess, ''] : []
-  const title = [`13th Month Pay — ${report.value?.year}`, `Payroll covered until ${date(report.value?.covered_until)}`, report.value?.official ? 'Official (finalized payroll)' : 'PREVIEW (includes draft payroll)']
+  const c = calculation.value
+  const title = [
+    `13th Month Pay — ${report.value?.year}`,
+    c ? calculationLabel(c) : '',
+    `Payroll covered until ${date(c?.covered_until)}`,
+    `Saved ${savedAt(c?.saved_at)} by ${c?.saved_by ?? '—'}`,
+  ]
   const csv = [title, [], header, ...lines, totalLine]
     .map(cols => cols.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))
     .join('\r\n')
@@ -101,11 +121,11 @@ const exportExcel = () => {
 </script>
 
 <template>
-  <section class="tm-page" :class="{ preview: report && !report.official }">
+  <section class="tm-page">
     <div class="no-print">
       <PageHeader
-        title="13th Month Pay"
-        description="Total basic salary earned in the year ÷ 12 (PD 851), from generated payroll. Overtime, holiday premiums and allowances are not included."
+        title="13th Month Pay Report"
+        description="The 13th month pay saved in Payroll › 13th Month Pay: basic salary earned in the year ÷ 12 (PD 851)."
       >
         <AppButton variant="secondary" :icon="RefreshCw" :disabled="loading" @click="load">Refresh</AppButton>
         <AppButton variant="secondary" :icon="Printer" :disabled="!rows.length" @click="printReport">Print / PDF</AppButton>
@@ -116,20 +136,19 @@ const exportExcel = () => {
     <!-- YEAR BAR -->
     <div v-if="report" class="year-bar">
       <div><small>Year</small><strong>{{ report.year }}</strong></div>
-      <div><small>Payroll covered until</small><strong>{{ date(report.covered_until) }}</strong></div>
+      <div v-if="calculation"><small>Company · Payroll group</small><strong>{{ calculationLabel(calculation) }}</strong></div>
+      <div v-if="calculation"><small>Payroll covered until</small><strong>{{ date(calculation.covered_until) }}</strong></div>
       <div>
         <small>Pay on or before</small>
         <strong>{{ date(report.deadline) }}<template v-if="daysToDeadline !== null && daysToDeadline >= 0"> · {{ daysToDeadline }} day(s) left</template></strong>
       </div>
-      <span class="badge" :class="report.official ? 'ok' : 'warn'">{{ report.official ? 'Official · Finalized' : 'Preview · Includes draft' }}</span>
+      <span v-if="calculation" class="badge ok">Saved {{ savedAt(calculation.saved_at) }} · {{ calculation.saved_by ?? '—' }}</span>
+      <span v-else class="badge warn">Not saved yet</span>
     </div>
 
-    <p v-if="report && rows.length && report.covered_until && report.covered_until.slice(5, 10) < '12-31'" class="banner info no-print" role="status">
+    <p v-if="calculation && !calculation.year_complete" class="banner info no-print" role="status">
       <CalendarCheck :size="16" />
-      Amounts are accrued up to {{ date(report.covered_until) }}. They grow as the remaining {{ report.year }} payroll is generated.
-    </p>
-    <p v-if="report && report.draft_payrolls" class="banner warn no-print" role="status">
-      {{ report.draft_payrolls }} draft payroll record(s) are included. Turn off “Include draft payroll” to see finalized payroll only.
+      Saved with payroll up to {{ date(calculation.covered_until) }}. Save it again in Payroll › 13th Month Pay after the remaining {{ report?.year }} payroll is finalized.
     </p>
 
     <!-- STATS -->
@@ -149,28 +168,36 @@ const exportExcel = () => {
       <select v-model="filters.year" aria-label="Year">
         <option v-for="y in report?.filters.years ?? []" :key="y" :value="y">{{ y }}</option>
       </select>
+      <select
+        v-if="(report?.calculations.length ?? 0) > 1"
+        :value="calculation?.id ?? ''"
+        aria-label="Saved calculation"
+        @change="pickCalculation(Number(($event.target as HTMLSelectElement).value))"
+      >
+        <option v-for="c in report?.calculations ?? []" :key="c.id" :value="c.id">{{ calculationLabel(c) }}</option>
+      </select>
       <select v-model="filters.department_id" aria-label="Department">
         <option value="">All Departments</option>
         <option v-for="d in report?.filters.departments ?? []" :key="d.id" :value="d.id">{{ d.name }}</option>
       </select>
-      <label class="check">
-        <input v-model="filters.include_draft" type="checkbox">
-        Include draft payroll
-      </label>
       <AppButton variant="secondary" :icon="RotateCcw" @click="reset">Reset</AppButton>
     </div>
 
     <!-- TABLE -->
     <section class="panel">
       <header class="panel-head">
-        <h2>13th Month Pay · {{ report?.year }}</h2>
-        <p>Basic salary earned = basic pay − absences, late, undertime, unpaid leave and unpaid holidays. 13th month pay = earned ÷ 12.</p>
+        <h2>13th Month Pay · {{ report?.year }}<template v-if="calculation"> · {{ calculationLabel(calculation) }}</template></h2>
+        <p>Basic salary earned = basic pay − late, undertime, unpaid leave and unpaid holidays. 13th month pay = earned ÷ 12.</p>
       </header>
 
       <div v-if="loading && !report" class="state">Loading...</div>
+      <div v-else-if="!calculation" class="state">
+        <strong>No saved 13th month pay for {{ report?.year }}</strong>
+        <span>Calculate it and click Save in Payroll › 13th Month Pay. This report shows saved calculations only.</span>
+        <NuxtLink v-if="canOpenPayroll" to="/admin/payroll/thirteenth-month" class="go-link no-print">Go to Payroll › 13th Month Pay</NuxtLink>
+      </div>
       <div v-else-if="!rows.length" class="state">
-        <strong>No payroll for {{ report?.year }}</strong>
-        <span>{{ filters.include_draft ? 'The 13th month pay is computed from generated payroll (Payroll › Employee Payroll).' : 'No finalized payroll yet. Turn on “Include draft payroll” to preview.' }}</span>
+        <strong>No employees match your filters</strong>
       </div>
 
       <div v-else class="table-wrap" :class="{ dim: loading }">
@@ -181,7 +208,7 @@ const exportExcel = () => {
               <th scope="col">Department</th>
               <th scope="col" class="num">Cutoffs</th>
               <th scope="col" class="num">Basic Pay</th>
-              <th scope="col" class="num">Absences/Late/UT</th>
+              <th scope="col" class="num">Late/UT/Unpaid</th>
               <th scope="col" class="num">Basic Earned</th>
               <th scope="col" class="num strong">13th Month Pay</th>
               <th scope="col" class="num">Taxable Excess</th>
@@ -191,7 +218,7 @@ const exportExcel = () => {
             <tr v-for="r in rows" :key="r.employee_id">
               <td>
                 <strong class="name">{{ r.employee }}</strong>
-                <small>{{ r.emp_id }}<template v-if="!r.active"> · Inactive</template><template v-if="r.draft_payrolls"> · {{ r.draft_payrolls }} draft</template></small>
+                <small>{{ r.emp_id }}<template v-if="!r.active"> · Separated</template></small>
               </td>
               <td>{{ r.department }}<small>{{ r.position }}</small></td>
               <td class="num">{{ r.payrolls }}<small>{{ r.months }} month(s)</small></td>
@@ -227,7 +254,7 @@ const exportExcel = () => {
       <div><span /><strong>Checked by</strong><small>Payroll / HR</small></div>
       <div><span /><strong>Approved by</strong><small>Management</small></div>
     </div>
-    <p class="print-only printed">Printed {{ printedAt }}{{ report?.official ? '' : ' · PREVIEW — includes draft payroll' }}</p>
+    <p class="print-only printed">Printed {{ printedAt }}<template v-if="calculation"> · Saved {{ savedAt(calculation.saved_at) }} by {{ calculation.saved_by ?? '—' }}</template></p>
   </section>
 </template>
 
@@ -272,6 +299,8 @@ const exportExcel = () => {
 .panel-head p { margin: 3px 0 0; color: var(--text-secondary); font-size: 12px; }
 .state { display: flex; min-height: 180px; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-muted); font-size: 13px; text-align: center; }
 .state strong { color: var(--text-primary); font-size: 15px; }
+.go-link { margin-top: 6px; color: var(--primary); font-size: 13px; font-weight: 600; text-decoration: none; }
+.go-link:hover { text-decoration: underline; }
 
 .table-wrap { overflow-x: auto; }
 .table-wrap.dim { opacity: 0.6; }
@@ -300,7 +329,6 @@ const exportExcel = () => {
   .no-print { display: none !important; }
   .print-only { display: block; }
   .tm-page { max-width: none; gap: 8px; color: #000; }
-  .tm-page.preview::before { content: 'PREVIEW'; position: fixed; top: 40%; left: 15%; color: rgba(0, 0, 0, 0.07); font-size: 120px; font-weight: 800; transform: rotate(-20deg); }
   .panel, .year-bar, .stat { border-color: #999; background: #fff; break-inside: avoid; }
   .stat { padding: 8px; }
   .stat strong { color: #000; font-size: 13px; }

@@ -15,6 +15,7 @@ import type {
 const router = useRouter()
 const { success, error: showError } = useToast()
 const { can } = useAuth()
+const { confirm } = useConfirm()
 
 // Roles & Permissions › Payroll › Pay Periods
 const canCreatePeriod = computed(() => can('payroll', 'pay_periods.create'))
@@ -181,18 +182,20 @@ const handleView = async (period: PayrollPeriod) => {
 const handleDelete = async (period: PayrollPeriod) => {
   if (saving.value) return
 
-  const confirmed = window.confirm(
-    `Delete "${periodName(period)}"?\n\nThis action cannot be undone.`,
-  )
+  let message = ''
 
-  if (!confirmed) return
+  // The modal stays open while deleting and shows the error if it fails
+  const deleted = await confirm({
+    title: 'Delete Payroll Period?',
+    message: `"${periodName(period)}" will be deleted.\nThis action cannot be undone.`,
+    confirmText: 'Delete',
+    variant: 'danger',
+    action: async () => {
+      message = (await api.deletePeriod(period.id)).message
+    },
+  })
 
-  try {
-    const response = await api.deletePeriod(period.id)
-    success('Payroll Period Deleted', response.message || 'Payroll period deleted successfully.')
-  } catch (problem) {
-    showError('Unable to Delete Payroll Period', api.getErrorMessage(problem))
-  }
+  if (deleted) success('Payroll Period Deleted', message || 'Payroll period deleted successfully.')
 }
 
 const handleExport = () => {
