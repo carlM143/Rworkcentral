@@ -1,106 +1,100 @@
 /**
- * Approval Workflow Settings.
+ * Approval Workflow settings — UI MOCK-UP.
  *
- * UI ONLY FOR NOW: values are kept in memory (useState) and reset on a full
- * page reload. Planned Laravel endpoints:
- *   GET /admin/settings/approval-workflow
- *   PUT /admin/settings/approval-workflow
+ * Real data (read-only): companies, departments and positions come from
+ * GET /admin/employees/form-options?company_id=&department_id=
+ *
+ * Mock data: the workflows are kept in memory (useState) and are lost on a
+ * full page reload. Nothing here changes how requests are approved today.
+ * Possible endpoints if this is built:
+ *   GET /admin/settings/approval-workflows?company_id=
+ *   PUT /admin/settings/approval-workflows/{department}
  */
+import type {
+  ApprovalCompanyOption,
+  ApprovalDepartmentOption,
+  ApprovalLevel,
+  ApprovalPositionOption,
+  ApprovalRequestFlow,
+  ApprovalRequestTypeMeta,
+  DepartmentApprovalWorkflow,
+} from '~/types/settings/approvalWorkflow'
 
-export type ApproverType =
-  | 'department_head'
-  | 'immediate_supervisor'
-  | 'hr'
-  | 'payroll_officer'
-  | 'administrator'
+export const APPROVAL_REQUEST_TYPES: ApprovalRequestTypeMeta[] = [
+  { type: 'leave', label: 'Leave', description: 'Vacation, sick and other leave' },
+  { type: 'overtime', label: 'Overtime', description: 'Work beyond the schedule' },
+  { type: 'undertime', label: 'Undertime', description: 'Leaving before the shift ends' },
+  { type: 'oba', label: 'Official Business', description: 'Work done outside the office' },
+  { type: 'wfh', label: 'Work From Home', description: 'WFH requests and proof of work' },
+  { type: 'time_correction', label: 'Time Log Correction', description: 'Missing or wrong time in / out' },
+  { type: 'rest_day_switch', label: 'Rest Day Switch', description: 'Moving a rest day to another date' },
+]
 
-export type RequestType =
-  | 'leave'
-  | 'overtime'
-  | 'undertime'
-  | 'wfh'
-  | 'time_correction'
-  | 'late_adjustment'
-  | 'rest_day_switch'
-  | 'trip_ticket'
-  | 'salary_adjustment'
-  | 'payroll_release'
+export const MAX_APPROVAL_LEVELS = 3
 
-export interface ApprovalFlow {
-  type: RequestType
-  label: string
-  description: string
-  module: string
-  requires_approval: boolean
-  levels: ApproverType[] // in order, 1 to 3 levels
-  escalate_after_days: number // 0 = never
-}
-
-export interface ApprovalWorkflowSettings {
-  general: {
-    head_keywords: string[] // position titles containing these words are department heads
-    fallback_approver: ApproverType // used when a department has no head
-    allow_self_approval: boolean
-    require_rejection_reason: boolean
-    notify_requester: boolean
-  }
-  flows: ApprovalFlow[]
-}
-
-export const APPROVER_LABELS: Record<ApproverType, string> = {
-  department_head: 'Department head',
-  immediate_supervisor: 'Immediate supervisor',
-  hr: 'Human Resources',
-  payroll_officer: 'Payroll officer',
-  administrator: 'Administrator',
-}
-
-export const defaultApprovalWorkflowSettings = (): ApprovalWorkflowSettings => ({
-  general: {
-    head_keywords: ['Head', 'Manager', 'Supervisor'],
-    fallback_approver: 'hr',
-    allow_self_approval: false,
-    require_rejection_reason: true,
-    notify_requester: true,
-  },
-  flows: [
-    { type: 'leave', label: 'Leave requests', description: 'Vacation, sick and other leave', module: 'Approval Center', requires_approval: true, levels: ['department_head', 'hr'], escalate_after_days: 2 },
-    { type: 'overtime', label: 'Overtime requests', description: 'Work beyond the schedule', module: 'Approval Center', requires_approval: true, levels: ['department_head'], escalate_after_days: 2 },
-    { type: 'undertime', label: 'Undertime requests', description: 'Leaving before the shift ends', module: 'Approval Center', requires_approval: true, levels: ['department_head'], escalate_after_days: 2 },
-    { type: 'wfh', label: 'Work from home', description: 'WFH requests and proof of work', module: 'Work From Home', requires_approval: true, levels: ['department_head', 'hr'], escalate_after_days: 2 },
-    { type: 'time_correction', label: 'Time log corrections', description: 'Missing or wrong time in / out', module: 'Timekeeping', requires_approval: true, levels: ['hr'], escalate_after_days: 3 },
-    { type: 'late_adjustment', label: 'Late adjustments', description: 'Waiving late or undertime minutes', module: 'Timekeeping', requires_approval: true, levels: ['hr'], escalate_after_days: 3 },
-    { type: 'rest_day_switch', label: 'Rest day switch', description: 'Moving a rest day to another date', module: 'Schedules', requires_approval: true, levels: ['department_head'], escalate_after_days: 2 },
-    { type: 'trip_ticket', label: 'Trip tickets', description: 'Use of company vehicles and drivers', module: 'All Drivers', requires_approval: false, levels: ['department_head'], escalate_after_days: 0 },
-    { type: 'salary_adjustment', label: 'Salary adjustments', description: 'Changes to an employee\'s pay', module: 'Employees', requires_approval: true, levels: ['hr', 'administrator'], escalate_after_days: 0 },
-    { type: 'payroll_release', label: 'Payroll release', description: 'Releasing a payroll run and payslips', module: 'Payroll', requires_approval: true, levels: ['payroll_officer', 'administrator'], escalate_after_days: 0 },
-  ],
+let levelSeq = 0
+export const newApprovalLevel = (departmentId: number | null): ApprovalLevel => ({
+  id: `lvl-${Date.now()}-${++levelSeq}`,
+  department_id: departmentId,
+  position_ids: [],
+  rule: 'any',
 })
 
-interface ApiResponse<T> {
-  success: boolean
-  message: string
-  data: T
-}
+/** New department: every request type needs approval, no levels yet, HR gives the final approval. */
+const emptyWorkflow = (companyId: number, departmentId: number): DepartmentApprovalWorkflow => ({
+  company_id: companyId,
+  department_id: departmentId,
+  flows: APPROVAL_REQUEST_TYPES.map(({ type }): ApprovalRequestFlow => ({
+    type,
+    requires_approval: true,
+    levels: [],
+    hr_final: true,
+  })),
+  updated_at: null,
+})
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
-const delay = () => new Promise(resolve => setTimeout(resolve, 250))
+const delay = () => new Promise(resolve => setTimeout(resolve, 200))
+const key = (companyId: number, departmentId: number) => `${companyId}:${departmentId}`
+
+/** A flow counts as configured when it is auto-approved or has at least one level with positions. */
+export const isFlowConfigured = (flow: ApprovalRequestFlow) =>
+  !flow.requires_approval || flow.levels.some(level => level.position_ids.length > 0)
 
 export const useApprovalWorkflowSettings = () => {
-  const saved = useState<ApprovalWorkflowSettings>('settings-approval-workflow', defaultApprovalWorkflowSettings)
+  const { getFormOptions } = useEmployeeApi()
 
-  // GET /admin/settings/approval-workflow
-  const load = async (): Promise<ApiResponse<ApprovalWorkflowSettings>> => {
+  // Mock store, shared while the app is open
+  const saved = useState<Record<string, DepartmentApprovalWorkflow>>('settings-approval-workflows', () => ({}))
+
+  /* ---------------- options (real, read-only) ---------------- */
+
+  const loadCompanies = async (): Promise<ApprovalCompanyOption[]> =>
+    (await getFormOptions()).data.companies
+
+  const loadDepartments = async (companyId: number): Promise<ApprovalDepartmentOption[]> =>
+    (await getFormOptions({ companyId })).data.departments
+
+  const loadPositions = async (companyId: number, departmentId: number): Promise<ApprovalPositionOption[]> =>
+    (await getFormOptions({ companyId, departmentId })).data.positions
+
+  /* ---------------- workflows (mock) ---------------- */
+
+  const load = async (companyId: number, departmentId: number): Promise<DepartmentApprovalWorkflow> => {
     await delay()
-    return { success: true, message: 'Approval workflow retrieved.', data: clone(saved.value) }
+    return clone(saved.value[key(companyId, departmentId)] ?? emptyWorkflow(companyId, departmentId))
   }
 
-  // PUT /admin/settings/approval-workflow
-  const save = async (payload: ApprovalWorkflowSettings): Promise<ApiResponse<ApprovalWorkflowSettings>> => {
+  const save = async (workflow: DepartmentApprovalWorkflow): Promise<DepartmentApprovalWorkflow> => {
     await delay()
-    saved.value = clone(payload)
-    return { success: true, message: 'Approval workflow saved.', data: clone(saved.value) }
+    const stored = { ...clone(workflow), updated_at: new Date().toISOString() }
+    saved.value = { ...saved.value, [key(workflow.company_id, workflow.department_id)]: stored }
+    return clone(stored)
   }
 
-  return { load, save }
+  /** Number of request types configured per department (for the department list). */
+  const configuredCount = (companyId: number, departmentId: number) =>
+    saved.value[key(companyId, departmentId)]?.flows.filter(isFlowConfigured).length ?? 0
+
+  return { loadCompanies, loadDepartments, loadPositions, load, save, configuredCount }
 }

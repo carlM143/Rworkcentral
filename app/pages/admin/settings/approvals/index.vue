@@ -1,207 +1,229 @@
+<!--
+  Settings › Approval Workflow — UI MOCK-UP.
+  Company → Department → who approves each request type (by position).
+  Companies, departments and positions are real; the workflows are kept in memory only.
+-->
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
 import {
   ArrowLeft,
-  ArrowRight,
-  BriefcaseBusiness,
-  ChevronDown,
-  ClipboardCheck,
-  GitBranch,
+  Building,
+  Copy,
+  FlaskConical,
   Info,
+  Layers,
   Plus,
-  RotateCcw,
   Route,
   Save,
-  ShieldCheck,
-  Trash2,
   TriangleAlert,
-  UserCog,
-  X,
 } from 'lucide-vue-next'
 import AppSwitch from '~/components/shared/AppSwitch.vue'
+import ApprovalDepartmentList from '~/components/admin/settings/approval-workflow/ApprovalDepartmentList.vue'
+import ApprovalLevelEditor from '~/components/admin/settings/approval-workflow/ApprovalLevelEditor.vue'
+import ApprovalRoutePreview from '~/components/admin/settings/approval-workflow/ApprovalRoutePreview.vue'
 import {
-  APPROVER_LABELS,
-  defaultApprovalWorkflowSettings,
+  APPROVAL_REQUEST_TYPES,
+  MAX_APPROVAL_LEVELS,
+  isFlowConfigured,
+  newApprovalLevel,
   useApprovalWorkflowSettings,
-  type ApprovalFlow,
-  type ApprovalWorkflowSettings,
-  type ApproverType,
-  type RequestType,
 } from '~/composables/admin/settings/useApprovalWorkflowSettings'
+import type {
+  ApprovalCompanyOption,
+  ApprovalDepartmentOption,
+  ApprovalPositionOption,
+  ApprovalRequestType,
+  DepartmentApprovalWorkflow,
+} from '~/types/settings/approvalWorkflow'
 
-definePageMeta({
-  layout: 'admin',
-})
+definePageMeta({ layout: 'admin' })
 
 const router = useRouter()
 const api = useApprovalWorkflowSettings()
 const { success, error: toastError } = useToast()
 
-const MAX_LEVELS = 3
-const APPROVERS = Object.keys(APPROVER_LABELS) as ApproverType[]
+/* =====================================================
+   COMPANY → DEPARTMENT (real data, read-only)
+===================================================== */
 
-// =====================================================
-// DATA + DIRTY TRACKING
-// =====================================================
+const companies = ref<ApprovalCompanyOption[]>([])
+const companyId = ref<number | null>(null)
+const departments = ref<ApprovalDepartmentOption[]>([])
+const departmentId = ref<number | null>(null)
+const loadingDepartments = ref(false)
+const loadError = ref('')
 
-const form = ref<ApprovalWorkflowSettings>(defaultApprovalWorkflowSettings())
-const snapshot = ref('')
-const loading = ref(true)
-const saving = ref(false)
-const expanded = ref<RequestType | null>(null)
+// Positions per department, loaded when a level needs them
+const positions = reactive<Record<number, ApprovalPositionOption[] | undefined>>({})
 
-const isDirty = computed(() => !loading.value && JSON.stringify(form.value) !== snapshot.value)
+const ensurePositions = async (deptId: number) => {
+  if (!companyId.value || positions[deptId]) return
+  try {
+    positions[deptId] = await api.loadPositions(companyId.value, deptId)
+  } catch {
+    positions[deptId] = []
+  }
+}
+
+const company = computed(() => companies.value.find(c => c.id === companyId.value) ?? null)
+const department = computed(() => departments.value.find(d => d.id === departmentId.value) ?? null)
 
 onMounted(async () => {
   try {
-    const response = await api.load()
-    form.value = response.data
-    snapshot.value = JSON.stringify(response.data)
+    companies.value = await api.loadCompanies()
+    companyId.value = companies.value[0]?.id ?? null
+  } catch {
+    loadError.value = 'Unable to load companies.'
+  }
+})
+
+/* =====================================================
+   WORKFLOW (mock) + unsaved changes
+===================================================== */
+
+const workflow = ref<DepartmentApprovalWorkflow | null>(null)
+const snapshot = ref('')
+const loadingWorkflow = ref(false)
+const saving = ref(false)
+const activeType = ref<ApprovalRequestType>('leave')
+
+const isDirty = computed(() => !!workflow.value && JSON.stringify(workflow.value) !== snapshot.value)
+
+const confirmLeave = () => !isDirty.value || window.confirm('You have unsaved changes for this department. Discard them?')
+
+const loadWorkflow = async () => {
+  workflow.value = null
+  if (!companyId.value || !departmentId.value) return
+  loadingWorkflow.value = true
+  try {
+    const data = await api.load(companyId.value, departmentId.value)
+    workflow.value = data
+    snapshot.value = JSON.stringify(data)
+    void ensurePositions(departmentId.value)
   } finally {
-    loading.value = false
+    loadingWorkflow.value = false
+  }
+}
+
+// Switching company or department asks first when there are unsaved changes
+const onCompanyChange = (event: Event) => {
+  const select = event.target as HTMLSelectElement
+  const id = Number(select.value) || null
+  if (id === companyId.value) return
+  if (!confirmLeave()) {
+    select.value = String(companyId.value ?? '') // keep the current company shown
+    return
+  }
+  companyId.value = id
+}
+
+const selectDepartment = (id: number | null) => {
+  if (id === departmentId.value || !confirmLeave()) return
+  departmentId.value = id
+}
+
+watch(companyId, async (id) => {
+  departments.value = []
+  departmentId.value = null
+  Object.keys(positions).forEach(k => delete positions[Number(k)])
+  if (!id) return
+  loadingDepartments.value = true
+  try {
+    departments.value = await api.loadDepartments(id)
+    departmentId.value = departments.value[0]?.id ?? null
+  } catch {
+    loadError.value = 'Unable to load departments.'
+  } finally {
+    loadingDepartments.value = false
   }
 })
 
-onBeforeRouteLeave(() => {
-  if (isDirty.value && !saving.value) {
-    return window.confirm('You have unsaved changes. Leave this page without saving?')
-  }
-})
+watch(departmentId, () => void loadWorkflow())
 
-// =====================================================
-// HEAD KEYWORDS
-// =====================================================
+onBeforeRouteLeave(() => confirmLeave())
 
-const keywordInput = ref('')
+const configured = computed<Record<number, number>>(() =>
+  Object.fromEntries(departments.value.map(d => [d.id, companyId.value ? api.configuredCount(companyId.value, d.id) : 0])),
+)
 
-const addKeyword = () => {
-  const word = keywordInput.value.trim()
-  if (!word) return
-  const exists = form.value.general.head_keywords.some(k => k.toLowerCase() === word.toLowerCase())
-  if (!exists) form.value.general.head_keywords.push(word)
-  keywordInput.value = ''
+/* =====================================================
+   FLOW EDITING
+===================================================== */
+
+const flow = computed(() => workflow.value?.flows.find(f => f.type === activeType.value) ?? null)
+const meta = computed(() => APPROVAL_REQUEST_TYPES.find(t => t.type === activeType.value)!)
+
+const addLevel = () => {
+  if (!flow.value || flow.value.levels.length >= MAX_APPROVAL_LEVELS) return
+  flow.value.levels.push(newApprovalLevel(departmentId.value))
 }
 
-const removeKeyword = (index: number) => {
-  form.value.general.head_keywords.splice(index, 1)
+const removeLevel = (index: number) => {
+  flow.value?.levels.splice(index, 1)
 }
 
-// =====================================================
-// FLOWS
-// =====================================================
-
-const toggle = (type: RequestType) => {
-  expanded.value = expanded.value === type ? null : type
+const flowError = (type: ApprovalRequestType) => {
+  const f = workflow.value?.flows.find(x => x.type === type)
+  if (!f || !f.requires_approval) return ''
+  if (f.levels.some(l => !l.position_ids.length)) return 'A level has no positions selected.'
+  if (!f.levels.length && !f.hr_final) return 'Add a level or turn on HR final approval.'
+  return ''
 }
 
-const addLevel = (flow: ApprovalFlow) => {
-  if (flow.levels.length >= MAX_LEVELS) return
-  const next = APPROVERS.find(a => !flow.levels.includes(a)) ?? 'hr'
-  flow.levels.push(next)
+const flowState = (type: ApprovalRequestType) => {
+  const f = workflow.value?.flows.find(x => x.type === type)
+  if (!f) return 'none'
+  if (flowError(type)) return 'error'
+  return isFlowConfigured(f) ? 'done' : 'hr'
 }
 
-const removeLevel = (flow: ApprovalFlow, index: number) => {
-  flow.levels.splice(index, 1)
+// Copy the current chain to every other request type
+const applyToAll = () => {
+  if (!workflow.value || !flow.value) return
+  if (!window.confirm(`Use the ${meta.value.label} chain for every request type in ${department.value?.department_name}?`)) return
+  const source = JSON.parse(JSON.stringify(flow.value))
+  workflow.value.flows = workflow.value.flows.map(f => ({
+    ...JSON.parse(JSON.stringify(source)),
+    type: f.type,
+  }))
 }
 
-// =====================================================
-// VALIDATION
-// =====================================================
+// Copy the whole setup from another department of the same company
+const copyFromId = ref<number | null>(null)
+const copyFrom = async () => {
+  if (!workflow.value || !companyId.value || !copyFromId.value) return
+  const source = await api.load(companyId.value, copyFromId.value)
+  workflow.value.flows = source.flows
+  copyFromId.value = null
+}
 
-const errors = computed(() => {
-  const e: Record<string, string> = {}
-  if (!form.value.general.head_keywords.length) e.keywords = 'Add at least one keyword.'
-  form.value.flows.forEach((flow) => {
-    if (flow.requires_approval && !flow.levels.length) e[flow.type] = 'Add at least one approver.'
-    else if (new Set(flow.levels).size !== flow.levels.length) e[flow.type] = 'The same approver is listed twice.'
-    else if (!Number.isFinite(flow.escalate_after_days) || flow.escalate_after_days < 0 || flow.escalate_after_days > 30) {
-      e[flow.type] = 'Escalation must be 0 to 30 days.'
-    }
-  })
-  return e
-})
+/* =====================================================
+   SAVE (mock)
+===================================================== */
 
-const hasErrors = computed(() => Object.keys(errors.value).length > 0)
-
-// =====================================================
-// SAVE / RESET
-// =====================================================
+const hasErrors = computed(() => APPROVAL_REQUEST_TYPES.some(t => !!flowError(t.type)))
 
 const save = async () => {
+  if (!workflow.value) return
   if (hasErrors.value) {
-    const firstFlow = form.value.flows.find(f => errors.value[f.type])
-    if (firstFlow) expanded.value = firstFlow.type
-    toastError('Check the highlighted workflows', 'Some approval chains are incomplete.')
+    const first = APPROVAL_REQUEST_TYPES.find(t => flowError(t.type))
+    if (first) activeType.value = first.type
+    toastError('Check the highlighted request types', 'Some approval chains are incomplete.')
     return
   }
   saving.value = true
   try {
-    const response = await api.save(form.value)
-    form.value = response.data
-    snapshot.value = JSON.stringify(response.data)
-    success('Settings saved', response.message)
-  } catch {
-    toastError('Unable to save', 'Please try again.')
+    const data = await api.save(workflow.value)
+    workflow.value = data
+    snapshot.value = JSON.stringify(data)
+    success('Approval workflow saved (preview)', `${department.value?.department_name}: kept in this session only.`)
   } finally {
     saving.value = false
   }
 }
 
 const discard = () => {
-  form.value = JSON.parse(snapshot.value)
+  workflow.value = JSON.parse(snapshot.value)
 }
-
-const restoreDefaults = () => {
-  if (window.confirm('Replace all workflows with the recommended defaults? Nothing is saved until you click Save Changes.')) {
-    form.value = defaultApprovalWorkflowSettings()
-  }
-}
-
-// =====================================================
-// ROUTING PREVIEW
-// =====================================================
-
-const previewType = ref<RequestType>('leave')
-const previewHasHead = ref(true)
-
-const previewFlow = computed(() => form.value.flows.find(f => f.type === previewType.value))
-
-const previewSteps = computed(() => {
-  const flow = previewFlow.value
-  if (!flow) return []
-  if (!flow.requires_approval) return [{ title: 'Approved automatically', text: 'No approval needed for this request type.' }]
-
-  const steps = flow.levels.map((approver, index) => {
-    const usesFallback = approver === 'department_head' && !previewHasHead.value
-    const resolved = usesFallback ? form.value.general.fallback_approver : approver
-    return {
-      title: `${index + 1}. ${APPROVER_LABELS[resolved]}`,
-      text: usesFallback
-        ? `No department head found, so it goes to the fallback approver.`
-        : approver === 'department_head'
-          ? `Employee whose position has "${form.value.general.head_keywords.join('", "')}" in the requester's department.`
-          : 'Any user with this role.',
-    }
-  })
-
-  steps.push({
-    title: 'Approved',
-    text: flow.escalate_after_days
-      ? `If a step waits more than ${flow.escalate_after_days} day(s), it is escalated to the next approver.`
-      : 'No automatic escalation.',
-  })
-  return steps
-})
-
-const chain = (flow: ApprovalFlow) =>
-  flow.requires_approval ? flow.levels.map(l => APPROVER_LABELS[l]) : []
-
-const links = [
-  { label: 'Approval Center', hint: 'Leave, overtime and undertime requests', to: '/admin/approvals/leaves', icon: ClipboardCheck },
-  { label: 'Positions', hint: 'Titles used to detect department heads', to: '/admin/positions', icon: BriefcaseBusiness },
-  { label: 'Users & Access', hint: 'Who has the HR, payroll and admin roles', to: '/admin/settings/users', icon: UserCog },
-  { label: 'Roles & Permissions', hint: 'What each role can approve', to: '/admin/settings/roles', icon: ShieldCheck },
-]
 </script>
 
 <template>
@@ -212,199 +234,192 @@ const links = [
 
     <PageHeader
       title="Approval Workflow"
-      description="Who approves each request type, in what order, and what happens when a department has no head."
+      description="Choose a company and department, then set which positions approve each request type."
     >
-      <AppButton variant="secondary" :icon="RotateCcw" :disabled="loading || saving" @click="restoreDefaults">
-        Restore Defaults
-      </AppButton>
-      <AppButton :icon="Save" :disabled="loading || saving || !isDirty" @click="save">
+      <AppButton :icon="Save" :disabled="!workflow || saving || !isDirty" @click="save">
         {{ saving ? 'Saving...' : 'Save Changes' }}
       </AppButton>
     </PageHeader>
 
+    <p class="mock-bar" role="note">
+      <FlaskConical :size="15" />
+      <span><strong>Preview only.</strong> Companies, departments and positions are real, but these workflows are not saved to the system and do not change how requests are approved yet.</span>
+    </p>
+
     <p v-if="isDirty" class="dirty-bar" role="status">
-      <TriangleAlert :size="15" /> You have unsaved changes.
+      <TriangleAlert :size="15" /> You have unsaved changes for {{ department?.department_name }}.
       <button type="button" class="back-link" style="margin: 0 0 0 auto;" @click="discard">Discard</button>
     </p>
 
-    <div class="content-grid">
-      <div class="form-column">
-        <!-- GENERAL -->
-        <section class="panel">
+    <p v-if="loadError" class="dirty-bar" role="alert">{{ loadError }}</p>
+
+    <!-- STEP 1: COMPANY -->
+    <section class="panel company-bar">
+      <span class="panel-icon"><Building :size="17" /></span>
+      <div class="company-text">
+        <strong>Company</strong>
+        <small>Each company has its own departments and approvers.</small>
+      </div>
+      <select
+        class="company-select"
+        :value="companyId ?? ''"
+        aria-label="Company"
+        @change="onCompanyChange"
+      >
+        <option v-if="!companies.length" value="">Loading companies…</option>
+        <option v-for="c in companies" :key="c.id" :value="c.id">{{ c.company_name }}</option>
+      </select>
+    </section>
+
+    <div class="wf-grid">
+      <!-- STEP 2: DEPARTMENT -->
+      <ApprovalDepartmentList
+        :model-value="departmentId"
+        :departments="departments"
+        :loading="loadingDepartments"
+        :configured="configured"
+        :total-types="APPROVAL_REQUEST_TYPES.length"
+        @update:model-value="selectDepartment"
+      />
+
+      <!-- STEP 3: APPROVERS -->
+      <section class="panel editor">
+        <div v-if="!departmentId" class="empty">Select a department.</div>
+        <div v-else-if="loadingWorkflow || !workflow" class="empty">Loading…</div>
+
+        <template v-else>
           <header class="panel-header">
-            <span class="panel-icon"><GitBranch :size="17" /></span>
+            <span class="panel-icon"><Layers :size="17" /></span>
             <div>
-              <h2>General Rules</h2>
-              <p>Apply to every request type below.</p>
+              <h2>{{ department?.department_name }} approvers</h2>
+              <p>For requests filed by employees of this department. Up to {{ MAX_APPROVAL_LEVELS }} levels.</p>
             </div>
           </header>
-          <div class="panel-body form-grid">
-            <div class="field wide" :class="{ invalid: errors.keywords }">
-              <label for="ap-keyword">Department head positions</label>
-              <div class="chips">
-                <span v-for="(word, index) in form.general.head_keywords" :key="word" class="chip">
-                  {{ word }}
-                  <button type="button" :aria-label="`Remove ${word}`" @click="removeKeyword(index)"><X :size="12" /></button>
-                </span>
+
+          <!-- Request types -->
+          <nav class="type-tabs" aria-label="Request types">
+            <button
+              v-for="t in APPROVAL_REQUEST_TYPES"
+              :key="t.type"
+              type="button"
+              class="type-tab"
+              :class="{ active: activeType === t.type }"
+              :aria-current="activeType === t.type"
+              @click="activeType = t.type"
+            >
+              <span class="dot" :class="flowState(t.type)" aria-hidden="true" />
+              {{ t.label }}
+            </button>
+          </nav>
+
+          <div v-if="flow" class="flow-body">
+            <div class="flow-title">
+              <div>
+                <h3>{{ meta.label }}</h3>
+                <p>{{ meta.description }}</p>
               </div>
-              <div class="keyword-row">
-                <div class="unit-input">
-                  <input
-                    id="ap-keyword"
-                    v-model="keywordInput"
-                    type="text"
-                    placeholder="e.g. Director"
-                    @keydown.enter.prevent="addKeyword"
-                  >
-                </div>
-                <button type="button" class="ghost-btn" @click="addKeyword"><Plus :size="14" /> Add</button>
-              </div>
-              <small :class="{ 'field-error': errors.keywords }">
-                {{ errors.keywords || 'An employee whose position title contains one of these words is the head of their department (e.g. "Operations Manager").' }}
-              </small>
+              <AppSwitch
+                :id="`req-${flow.type}`"
+                v-model="flow.requires_approval"
+                label="Requires approval"
+              />
             </div>
 
-            <div class="field">
-              <label for="ap-fallback">When a department has no head</label>
-              <select id="ap-fallback" v-model="form.general.fallback_approver">
-                <option v-for="approver in APPROVERS.filter(a => a !== 'department_head' && a !== 'immediate_supervisor')" :key="approver" :value="approver">
-                  Send to {{ APPROVER_LABELS[approver] }}
-                </option>
-              </select>
-            </div>
+            <template v-if="flow.requires_approval">
+              <ol class="levels">
+                <ApprovalLevelEditor
+                  v-for="(level, index) in flow.levels"
+                  :key="level.id"
+                  :model-value="level"
+                  @update:model-value="value => { flow!.levels[index] = value }"
+                  :index="index"
+                  :departments="departments"
+                  :positions="positions"
+                  :own-department-id="departmentId"
+                  @remove="removeLevel(index)"
+                  @need-positions="ensurePositions"
+                />
+              </ol>
 
-            <div class="field wide">
-              <AppSwitch id="ap-self" v-model="form.general.allow_self_approval" label="Allow approving your own request" description="Off is recommended: a different person must approve (maker-checker)." />
-              <AppSwitch id="ap-reason" v-model="form.general.require_rejection_reason" label="Require a reason when rejecting" description="The reason is shown to the employee." />
-              <AppSwitch id="ap-notify" v-model="form.general.notify_requester" label="Notify the requester on every decision" description="Approved, rejected or escalated." />
-            </div>
-          </div>
-        </section>
-
-        <!-- FLOWS -->
-        <section class="panel">
-          <header class="panel-header">
-            <span class="panel-icon"><Route :size="17" /></span>
-            <div>
-              <h2>Request Types</h2>
-              <p>Up to {{ MAX_LEVELS }} approval levels each. Click a request type to edit its chain.</p>
-            </div>
-          </header>
-          <ul class="flow-list">
-            <li v-for="flow in form.flows" :key="flow.type" class="flow" :class="{ open: expanded === flow.type, invalid: errors[flow.type] }">
               <button
+                v-if="flow.levels.length < MAX_APPROVAL_LEVELS"
                 type="button"
-                class="flow-head"
-                :aria-expanded="expanded === flow.type"
-                :aria-controls="`flow-${flow.type}`"
-                @click="toggle(flow.type)"
+                class="ghost-btn"
+                @click="addLevel"
               >
-                <span class="flow-title">
-                  <strong>{{ flow.label }}</strong>
-                  <small>{{ flow.description }} · {{ flow.module }}</small>
-                </span>
-                <span class="flow-chain">
-                  <template v-if="flow.requires_approval && flow.levels.length">
-                    <template v-for="(name, index) in chain(flow)" :key="index">
-                      <span class="step">{{ name }}</span>
-                      <ArrowRight v-if="index < chain(flow).length - 1" :size="12" class="step-arrow" />
-                    </template>
-                  </template>
-                  <span v-else-if="!flow.requires_approval" class="step auto">Auto-approved</span>
-                  <span v-else class="step missing">No approver</span>
-                </span>
-                <ChevronDown :size="16" class="flow-chevron" />
+                <Plus :size="14" /> Add approval level
               </button>
 
-              <div v-if="expanded === flow.type" :id="`flow-${flow.type}`" class="flow-body">
-                <AppSwitch :id="`ap-req-${flow.type}`" v-model="flow.requires_approval" label="Requires approval" description="When off, the request is approved as soon as it is filed." />
-
-                <template v-if="flow.requires_approval">
-                  <p class="subhead">Approval chain</p>
-                  <ol class="levels">
-                    <li v-for="(approver, index) in flow.levels" :key="index">
-                      <span class="level-no">{{ index + 1 }}</span>
-                      <select v-model="flow.levels[index]" :aria-label="`Level ${index + 1} approver`">
-                        <option v-for="option in APPROVERS" :key="option" :value="option">{{ APPROVER_LABELS[option] }}</option>
-                      </select>
-                      <button type="button" class="icon-btn" :aria-label="`Remove level ${index + 1}`" @click="removeLevel(flow, index)">
-                        <Trash2 :size="14" />
-                      </button>
-                    </li>
-                  </ol>
-                  <button v-if="flow.levels.length < MAX_LEVELS" type="button" class="ghost-btn" @click="addLevel(flow)">
-                    <Plus :size="14" /> Add level
-                  </button>
-
-                  <div class="field" style="margin-top: 14px; max-width: 280px;">
-                    <label :for="`ap-esc-${flow.type}`">Escalate a waiting step after</label>
-                    <div class="unit-input">
-                      <input :id="`ap-esc-${flow.type}`" v-model.number="flow.escalate_after_days" type="number" min="0" max="30" inputmode="numeric">
-                      <span>days</span>
-                    </div>
-                    <small>0 means never escalate.</small>
-                  </div>
-                </template>
-
-                <p v-if="errors[flow.type]" class="field-error" style="margin: 10px 0 0; font-size: 12px;">{{ errors[flow.type] }}</p>
+              <div class="hr-final">
+                <AppSwitch
+                  :id="`hr-${flow.type}`"
+                  v-model="flow.hr_final"
+                  label="HR final approval"
+                  description="After the levels above, users with the Approve permission for this request type give the final approval."
+                />
               </div>
-            </li>
-          </ul>
-        </section>
-      </div>
 
-      <!-- SIDE -->
-      <aside class="side-column">
+              <p v-if="flowError(flow.type)" class="field-error">{{ flowError(flow.type) }}</p>
+            </template>
+
+            <div class="flow-tools">
+              <button type="button" class="ghost-btn" @click="applyToAll">
+                <Copy :size="14" /> Use this chain for all request types
+              </button>
+              <div class="copy-from">
+                <select v-model="copyFromId" aria-label="Copy from department">
+                  <option :value="null">Copy setup from department…</option>
+                  <option v-for="d in departments.filter(x => x.id !== departmentId)" :key="d.id" :value="d.id">
+                    {{ d.department_name }}
+                  </option>
+                </select>
+                <button type="button" class="ghost-btn" :disabled="!copyFromId" @click="copyFrom">Copy</button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </section>
+
+      <!-- PREVIEW -->
+      <aside class="side">
         <section class="panel">
           <header class="panel-header">
             <span class="panel-icon"><Route :size="17" /></span>
             <div>
               <h2>Routing Preview</h2>
-              <p>Where a request goes after it is filed.</p>
+              <p>Where the request goes after it is filed.</p>
             </div>
           </header>
           <div class="preview-body">
-            <div class="field">
-              <label for="pv-type">Request type</label>
-              <select id="pv-type" v-model="previewType">
-                <option v-for="flow in form.flows" :key="flow.type" :value="flow.type">{{ flow.label }}</option>
-              </select>
-            </div>
-            <AppSwitch id="pv-head" v-model="previewHasHead" label="The department has a head" />
-            <ol class="route-steps">
-              <li v-for="step in previewSteps" :key="step.title">
-                <strong>{{ step.title }}</strong>
-                <span>{{ step.text }}</span>
-              </li>
-            </ol>
+            <ApprovalRoutePreview
+              v-if="flow && department && company"
+              :flow="flow"
+              :meta="meta"
+              :company-name="company.company_name"
+              :department-name="department.department_name"
+              :departments="departments"
+              :positions="positions"
+            />
+            <p v-else class="muted">Select a department to see the route.</p>
           </div>
         </section>
 
         <section class="panel">
           <header class="panel-header">
+            <span class="panel-icon"><Info :size="17" /></span>
             <div>
-              <h2>Related Pages</h2>
-              <p>Requests, positions and roles used by the workflow.</p>
+              <h2>Can this apply to the system?</h2>
+              <p>How this design maps to what exists today.</p>
             </div>
           </header>
-          <ul class="link-list">
-            <li v-for="link in links" :key="link.to">
-              <button type="button" @click="router.push(link.to)">
-                <component :is="link.icon" :size="16" />
-                <span>
-                  {{ link.label }}
-                  <small>{{ link.hint }}</small>
-                </span>
-                <ArrowRight :size="14" class="link-arrow" />
-              </button>
-            </li>
+          <ul class="fit-list">
+            <li><strong>Company → Department:</strong> ready. Departments already belong to a company.</li>
+            <li><strong>HR final approval:</strong> ready. It is the existing Approve permission per request type.</li>
+            <li><strong>Department approvers:</strong> today they are chosen as people on Departments › Request Approvers. Using positions instead means the system finds who holds the position when a request is filed, so it keeps working when people change jobs.</li>
+            <li><strong>Levels and "All of them":</strong> today there is one department step where all assigned approvers must approve. Multiple ordered levels and "Any one of them" need backend work.</li>
+            <li><strong>To build:</strong> a table for these workflows, and changing the approval logic to read it (with today's Request Approvers as the fallback).</li>
           </ul>
         </section>
-
-        <p class="note">
-          <Info :size="15" />
-          Saved in this browser session only for now. The values will be stored once the settings backend is connected.
-        </p>
       </aside>
     </div>
   </section>
@@ -413,230 +428,56 @@ const links = [
 <style scoped src="../../../../assets/css/settings-form.css"></style>
 
 <style scoped>
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.mock-bar { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 10px 14px; border: 1px dashed var(--primary); border-radius: 10px; background: var(--primary-soft); color: var(--text-secondary); font-size: 12px; }
+.mock-bar strong { color: var(--text-primary); }
+
+.company-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; padding: 14px 18px; }
+.company-text { min-width: 0; flex: 1; }
+.company-text strong { display: block; color: var(--text-primary); font-size: 14px; }
+.company-text small { color: var(--text-muted); font-size: 12px; }
+.company-select { min-width: 260px; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-card-soft); color: var(--text-primary); font-family: inherit; font-size: 13px; font-weight: 600; }
+
+.wf-grid { display: grid; grid-template-columns: 280px minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
+.editor { min-width: 0; }
+.empty { display: grid; min-height: 260px; place-items: center; color: var(--text-muted); font-size: 13px; }
+
+.type-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 18px; border-bottom: 1px solid var(--border-soft); }
+.type-tab { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.type-tab.active { border-color: var(--primary); background: var(--primary-soft); color: var(--text-primary); }
+.type-tab:focus-visible, .ghost-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+.dot.done { background: var(--green); }
+.dot.hr { background: var(--orange); }
+.dot.error { background: var(--red); }
+
+.flow-body { display: grid; gap: 12px; padding: 16px 18px 18px; }
+.flow-title { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.flow-title h3 { margin: 0; color: var(--text-primary); font-size: 15px; }
+.flow-title p { margin: 3px 0 0; color: var(--text-muted); font-size: 12px; }
+
+.levels { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.hr-final { padding: 12px 14px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--bg-card-soft); }
+.field-error { margin: 0; color: var(--red); font-size: 12px; }
+
+.flow-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.copy-from { display: flex; gap: 6px; }
+.copy-from select { min-height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-card-soft); color: var(--text-primary); font-family: inherit; font-size: 12px; }
+
+.ghost-btn { display: inline-flex; width: fit-content; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; background: transparent; color: var(--text-primary); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.ghost-btn:disabled { cursor: not-allowed; opacity: .5; }
+
+.side { display: grid; gap: 14px; }
+.muted { margin: 0; color: var(--text-muted); font-size: 12px; }
+.fit-list { display: grid; gap: 10px; margin: 0; padding: 14px 18px 18px 34px; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.fit-list strong { color: var(--text-primary); }
+
+@media (max-width: 1280px) {
+  .wf-grid { grid-template-columns: 260px minmax(0, 1fr); }
+  .side { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 }
 
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-card-soft);
-  font-size: 12px;
-}
-
-.chip button {
-  display: flex;
-  padding: 2px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.chip button:hover { color: var(--red); }
-
-.keyword-row {
-  display: flex;
-  gap: 8px;
-  max-width: 360px;
-}
-
-.keyword-row .unit-input { flex: 1; }
-
-.ghost-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ghost-btn:focus-visible,
-.icon-btn:focus-visible,
-.flow-head:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-/* ===== Flows ===== */
-
-.flow-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.flow { border-bottom: 1px solid var(--border-soft); }
-.flow:last-child { border-bottom: 0; }
-.flow.invalid { box-shadow: inset 3px 0 0 var(--red); }
-
-.flow-head {
-  display: grid;
-  width: 100%;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 18px;
-  border: 0;
-  background: transparent;
-  color: var(--text-primary);
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.flow-head:hover { background: var(--bg-card-soft); }
-
-.flow-title strong {
-  display: block;
-  font-size: 13px;
-}
-
-.flow-title small {
-  display: block;
-  margin-top: 3px;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.flow-chain {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.step {
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.step.auto { background: var(--green-soft); color: var(--green); }
-.step.missing { background: var(--red-soft); color: var(--red); }
-.step-arrow { color: var(--text-muted); }
-
-.flow-chevron {
-  color: var(--text-muted);
-  transition: transform 0.18s ease;
-}
-
-.flow.open .flow-chevron { transform: rotate(180deg); }
-
-.flow-body {
-  padding: 4px 18px 18px;
-  background: var(--bg-card-soft);
-}
-
-.levels {
-  display: grid;
-  gap: 8px;
-  margin: 8px 0 10px;
-  padding: 0;
-  list-style: none;
-}
-
-.levels li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 420px;
-}
-
-.level-no {
-  display: flex;
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--primary);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.levels select {
-  flex: 1;
-  min-height: 38px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 13px;
-}
-
-.icon-btn {
-  display: flex;
-  width: 34px;
-  height: 34px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.icon-btn:hover { color: var(--red); border-color: var(--red); }
-
-/* ===== Preview ===== */
-
-.route-steps {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.route-steps li {
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--primary);
-  border-radius: 9px;
-  background: var(--bg-card-soft);
-}
-
-.route-steps li:last-child { border-left-color: var(--green); }
-
-.route-steps strong {
-  display: block;
-  font-size: 13px;
-}
-
-.route-steps span {
-  display: block;
-  margin-top: 3px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-@media (max-width: 760px) {
-  .flow-head { grid-template-columns: 1fr auto; }
-  .flow-chain { grid-column: 1 / -1; grid-row: 2; }
+@media (max-width: 860px) {
+  .wf-grid { grid-template-columns: 1fr; }
+  .company-select { width: 100%; min-width: 0; }
 }
 </style>
