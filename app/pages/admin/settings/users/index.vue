@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   UserPlus,
   RotateCcw,
+  LockKeyhole,
 } from 'lucide-vue-next'
 
 import type {
@@ -41,9 +42,33 @@ const {
   loadUserEditData,
   setupUserAccount,
   updateSystemUser,
+  lockedUsers,
+  unlockUser,
 } = useUsersAccess()
 
-const { success, warning } = useToast()
+const { success, warning, error: toastError } = useToast()
+
+// =====================================================
+// LOCKED ACCOUNTS (too many wrong passwords)
+// =====================================================
+
+const unlockingId = ref<number | null>(null)
+
+const lockedUntilLabel = (value: string) =>
+  new Intl.DateTimeFormat('en-PH', { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' }).format(new Date(value))
+
+const handleUnlock = async (userId: number) => {
+  unlockingId.value = userId
+  try {
+    const response = await unlockUser(userId)
+    await loadUsers()
+    success('Account unlocked', response.message)
+  } catch (problem: any) {
+    toastError('Unable to unlock', getApiError(problem))
+  } finally {
+    unlockingId.value = null
+  }
+}
 
 type UserModalMode = 'add' | 'view' | 'edit' | 'setup' | null
 
@@ -280,6 +305,37 @@ const handleBack = () => {
       </AppButton>
 
     </div>
+
+    <!-- LOCKED ACCOUNTS -->
+    <section
+      v-if="!loading && lockedUsers.length"
+      class="locked-panel"
+      role="status"
+    >
+      <header>
+        <LockKeyhole :size="16" />
+        <div>
+          <strong>{{ lockedUsers.length }} locked {{ lockedUsers.length === 1 ? 'account' : 'accounts' }}</strong>
+          <p>Locked after too many wrong passwords. They unlock on their own at the time shown, or unlock them now.</p>
+        </div>
+      </header>
+      <ul>
+        <li v-for="locked in lockedUsers" :key="locked.id">
+          <div>
+            <strong>{{ locked.name }}</strong>
+            <span>{{ locked.email }} · until {{ lockedUntilLabel(locked.lockedUntil) }}</span>
+          </div>
+          <AppButton
+            variant="secondary"
+            size="sm"
+            :disabled="unlockingId === locked.id"
+            @click="handleUnlock(locked.id)"
+          >
+            {{ unlockingId === locked.id ? 'Unlocking...' : 'Unlock' }}
+          </AppButton>
+        </li>
+      </ul>
+    </section>
 
     <!-- MAIN -->
     <div class="access-layout">
@@ -644,4 +700,29 @@ const handleBack = () => {
 .page-tab { padding: 10px 14px; border-bottom: 2px solid transparent; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
 .page-tab.active { border-color: var(--primary); color: var(--text-primary); }
 
+
+/* LOCKED ACCOUNTS */
+.locked-panel {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--orange, #f59e0b) 45%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--orange, #f59e0b) 8%, var(--bg-card));
+}
+.locked-panel header { display: flex; align-items: flex-start; gap: 10px; color: var(--orange, #f59e0b); }
+.locked-panel header strong { color: var(--text-primary); font-size: 13px; }
+.locked-panel header p { margin: 2px 0 0; color: var(--text-secondary); font-size: 12px; }
+.locked-panel ul { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.locked-panel li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+.locked-panel li strong { display: block; color: var(--text-primary); font-size: 12px; }
+.locked-panel li span { color: var(--text-muted); font-size: 11px; }
 </style>

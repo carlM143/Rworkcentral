@@ -1,8 +1,7 @@
 /**
  * System Settings.
  *
- * UI ONLY FOR NOW: values are kept in memory (useState) and reset on a full
- * page reload. Planned Laravel endpoints:
+ * Saved in the database (system_settings):
  *   GET /admin/settings/system
  *   PUT /admin/settings/system
  */
@@ -79,24 +78,29 @@ interface ApiResponse<T> {
   data: T
 }
 
-const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
-const delay = () => new Promise(resolve => setTimeout(resolve, 250))
+export interface SystemStatus {
+  system_name: string
+  maintenance: { enabled: boolean, message: string }
+  session_timeout_minutes: number
+  password: {
+    min_length: number
+    require_uppercase: boolean
+    require_number: boolean
+    require_symbol: boolean
+    hints: string[]
+  }
+}
 
 export const useSystemSettings = () => {
-  const saved = useState<SystemSettings>('settings-system', defaultSystemSettings)
+  const { $api } = useNuxtApp()
 
-  // GET /admin/settings/system
-  const load = async (): Promise<ApiResponse<SystemSettings>> => {
-    await delay()
-    return { success: true, message: 'System settings retrieved.', data: clone(saved.value) }
+  return {
+    // GET /admin/settings/system
+    load: () => $api<ApiResponse<SystemSettings>>('/admin/settings/system'),
+    // PUT /admin/settings/system
+    save: (payload: SystemSettings) =>
+      $api<ApiResponse<SystemSettings>>('/admin/settings/system', { method: 'PUT', body: payload }),
+    // GET /system-status (public: sign-in pages, password forms)
+    status: () => $api<ApiResponse<SystemStatus>>('/system-status'),
   }
-
-  // PUT /admin/settings/system
-  const save = async (payload: SystemSettings): Promise<ApiResponse<SystemSettings>> => {
-    await delay()
-    saved.value = clone(payload)
-    return { success: true, message: 'System settings saved.', data: clone(saved.value) }
-  }
-
-  return { load, save }
 }

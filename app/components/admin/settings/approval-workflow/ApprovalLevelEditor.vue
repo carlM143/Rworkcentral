@@ -1,7 +1,3 @@
-<!--
-  One approval level: choose the department, then tick the positions that approve,
-  and whether any one of them or all of them must approve.
--->
 <script setup lang="ts">
 import { Check, Trash2 } from 'lucide-vue-next'
 import type {

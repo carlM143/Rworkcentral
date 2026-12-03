@@ -1,10 +1,10 @@
-
 <script setup lang="ts">
 import { Plus, Download, X, Building2, FileSpreadsheet, FileText, Table2, Save } from 'lucide-vue-next'
 import type { Department, DepartmentFormData } from '~/types/department'
 import { useDepartments } from '~/composables/admin/departments/useDepartments'
 import { useCompanyApi } from '~/composables/admin/settings/useCompanyApi'
 import type { CompanyRecord } from '~/types/settings/company'
+import TableLoading from '~/components/shared-table/TableLoading.vue'
 
 const {
   search, status, company, companyOptions, currentPage, paginatedDepartments, filteredDepartments,
@@ -160,9 +160,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
       <AppButton :icon="Plus" :disabled="saving || loading" @click="openAdd">Add Department</AppButton>
     </PageHeader>
 
-    <!-- LOADING / ERRORS -->
-    <p v-if="loading" class="preview-note" role="status">Loading departments...</p>
-
+    <!-- ERRORS -->
     <div v-if="errorMessage" class="dept-notice" role="alert">
       <strong>{{ errorMessage }}</strong>
       <p>Check the Laravel API response and confirm that your account is authenticated.</p>
@@ -183,10 +181,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
     />
 
     <!-- DEPARTMENT TABLE -->
-    <DepartmentTable :departments="paginatedDepartments" @edit="openEdit" @delete="handleDelete" />
+    <TableLoading
+      v-if="loading"
+      title="Department Directory"
+      description="Organizational departments, codes and workforce assignments."
+      label="Loading departments..."
+    />
+    <DepartmentTable v-else :departments="paginatedDepartments" @edit="openEdit" @delete="handleDelete" />
 
     <!-- PAGINATION - MATCHES POSITIONS PAGE -->
-    <div class="table-footer">
+    <div v-if="!loading" class="table-footer">
       <p>Showing <strong>{{ showingFrom }}–{{ showingTo }}</strong> of <strong>{{ filteredDepartments.length }}</strong> departments</p>
       <AppPagination v-model="currentPage" :total-pages="totalPages" />
     </div>

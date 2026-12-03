@@ -12,6 +12,8 @@ interface SystemUserApiRecord {
   role: { id: number; name: string } | null
   department: { id: number; name: string; code: string } | null
   account_status: string
+  is_locked?: boolean
+  locked_until?: string | null
   two_factor_status: string
   last_login_at: string | null
   can_setup_account: boolean
@@ -21,6 +23,14 @@ interface SystemUsersApiResponse {
   success: boolean
   message: string
   data: SystemUserApiRecord[]
+}
+
+/** Accounts locked after too many wrong passwords (Settings › System Settings). */
+export interface LockedSystemUser {
+  id: number
+  name: string
+  email: string
+  lockedUntil: string
 }
 
 export interface SystemUserRoleOption {
@@ -75,6 +85,7 @@ export const useUsersAccess = () => {
   const { $api } = useNuxtApp()
 
   const users = ref<SystemUser[]>([])
+  const lockedUsers = ref<LockedSystemUser[]>([])
   const loading = ref(true)
   const loadError = ref('')
 
@@ -88,8 +99,17 @@ export const useUsersAccess = () => {
       })
 
       users.value = response.data.map(mapSystemUser)
+      lockedUsers.value = response.data
+        .filter(record => record.user_id && record.is_locked && record.locked_until)
+        .map(record => ({
+          id: record.user_id as number,
+          name: record.name,
+          email: record.email ?? '',
+          lockedUntil: record.locked_until as string,
+        }))
     } catch (problem: any) {
       users.value = []
+      lockedUsers.value = []
       loadError.value = problem?.data?.message
         ?? problem?.response?._data?.message
         ?? problem?.message
@@ -146,6 +166,12 @@ export const useUsersAccess = () => {
       body: {
         role_id: roleId,
       },
+    })
+  )
+
+  const unlockUser = (userId: number) => (
+    $api<SystemUserUpdateResponse>(`/admin/system-users/${userId}/unlock`, {
+      method: 'PATCH',
     })
   )
 
@@ -242,6 +268,8 @@ export const useUsersAccess = () => {
 
   return {
     users,
+    lockedUsers,
+    unlockUser,
     loading,
     loadError,
     loadUsers,

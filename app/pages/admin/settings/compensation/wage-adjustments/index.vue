@@ -54,6 +54,15 @@ const busy = ref<string | null>(null)
 const open = reactive(new Set<number>())
 const showWizard = ref(false)
 
+// Opened from Wage Order History (?new=1)
+const route = useRoute()
+onMounted(() => {
+  if (route.query.new) {
+    showWizard.value = true
+    router.replace({ query: { ...route.query, new: undefined } })
+  }
+})
+
 const load = async () => {
   loading.value = true
   try {

@@ -1,14 +1,8 @@
-<!--
-  Settings › Approval Workflow — UI MOCK-UP.
-  Company → Department → who approves each request type (by position).
-  Companies, departments and positions are real; the workflows are kept in memory only.
--->
 <script setup lang="ts">
 import {
   ArrowLeft,
   Building,
   Copy,
-  FlaskConical,
   Info,
   Layers,
   Plus,
@@ -23,6 +17,7 @@ import ApprovalRoutePreview from '~/components/admin/settings/approval-workflow/
 import {
   APPROVAL_REQUEST_TYPES,
   MAX_APPROVAL_LEVELS,
+  approvalWorkflowError,
   isFlowConfigured,
   newApprovalLevel,
   useApprovalWorkflowSettings,
@@ -77,7 +72,7 @@ onMounted(async () => {
 })
 
 /* =====================================================
-   WORKFLOW (mock) + unsaved changes
+   WORKFLOW + unsaved changes
 ===================================================== */
 
 const workflow = ref<DepartmentApprovalWorkflow | null>(null)
@@ -99,6 +94,10 @@ const loadWorkflow = async () => {
     workflow.value = data
     snapshot.value = JSON.stringify(data)
     void ensurePositions(departmentId.value)
+    // Positions of other departments used by saved levels
+    data.flows.forEach(f => f.levels.forEach(l => { if (l.department_id) void ensurePositions(l.department_id) }))
+  } catch (err) {
+    loadError.value = approvalWorkflowError(err, 'Unable to load the approval workflow.')
   } finally {
     loadingWorkflow.value = false
   }
@@ -128,6 +127,7 @@ watch(companyId, async (id) => {
   if (!id) return
   loadingDepartments.value = true
   try {
+    void api.loadSummary(id)
     departments.value = await api.loadDepartments(id)
     departmentId.value = departments.value[0]?.id ?? null
   } catch {
@@ -191,13 +191,22 @@ const applyToAll = () => {
 const copyFromId = ref<number | null>(null)
 const copyFrom = async () => {
   if (!workflow.value || !companyId.value || !copyFromId.value) return
-  const source = await api.load(companyId.value, copyFromId.value)
-  workflow.value.flows = source.flows
-  copyFromId.value = null
+  try {
+    const source = await api.load(companyId.value, copyFromId.value)
+    // New level ids, so the copy is saved as this department's own levels
+    workflow.value.flows = source.flows.map(f => ({
+      ...f,
+      levels: f.levels.map(l => ({ ...newApprovalLevel(l.department_id), position_ids: [...l.position_ids], rule: l.rule })),
+    }))
+    workflow.value.flows.forEach(f => f.levels.forEach(l => { if (l.department_id) void ensurePositions(l.department_id) }))
+    copyFromId.value = null
+  } catch (err) {
+    toastError('Unable to copy', approvalWorkflowError(err, 'Unable to load that department.'))
+  }
 }
 
 /* =====================================================
-   SAVE (mock)
+   SAVE
 ===================================================== */
 
 const hasErrors = computed(() => APPROVAL_REQUEST_TYPES.some(t => !!flowError(t.type)))
@@ -212,10 +221,12 @@ const save = async () => {
   }
   saving.value = true
   try {
-    const data = await api.save(workflow.value)
+    const { data, message } = await api.save(workflow.value)
     workflow.value = data
     snapshot.value = JSON.stringify(data)
-    success('Approval workflow saved (preview)', `${department.value?.department_name}: kept in this session only.`)
+    success('Approval workflow saved', message)
+  } catch (err) {
+    toastError('Unable to save', approvalWorkflowError(err, 'Unable to save the approval workflow.'))
   } finally {
     saving.value = false
   }
@@ -242,8 +253,8 @@ const discard = () => {
     </PageHeader>
 
     <p class="mock-bar" role="note">
-      <FlaskConical :size="15" />
-      <span><strong>Preview only.</strong> Companies, departments and positions are real, but these workflows are not saved to the system and do not change how requests are approved yet.</span>
+      <Info :size="15" />
+      <span>New requests follow the saved workflow: each level approves in the <strong>Approval Center</strong>, then HR gives the final approval. Requests already filed keep their approvers.</span>
     </p>
 
     <p v-if="isDirty" class="dirty-bar" role="status">
@@ -285,7 +296,10 @@ const discard = () => {
       <!-- STEP 3: APPROVERS -->
       <section class="panel editor">
         <div v-if="!departmentId" class="empty">Select a department.</div>
-        <div v-else-if="loadingWorkflow || !workflow" class="empty">Loading…</div>
+                <div v-else-if="loadingWorkflow" class="empty">Loading…</div>
+        <div v-else-if="!workflow" class="empty">
+          Unable to load this department’s workflow. Check the message above, then select the department again.
+        </div>
 
         <template v-else>
           <header class="panel-header">
@@ -408,16 +422,18 @@ const discard = () => {
           <header class="panel-header">
             <span class="panel-icon"><Info :size="17" /></span>
             <div>
-              <h2>Can this apply to the system?</h2>
-              <p>How this design maps to what exists today.</p>
+              <h2>How it works</h2>
+              <p>What happens after an employee files a request.</p>
             </div>
           </header>
           <ul class="fit-list">
-            <li><strong>Company → Department:</strong> ready. Departments already belong to a company.</li>
-            <li><strong>HR final approval:</strong> ready. It is the existing Approve permission per request type.</li>
-            <li><strong>Department approvers:</strong> today they are chosen as people on Departments › Request Approvers. Using positions instead means the system finds who holds the position when a request is filed, so it keeps working when people change jobs.</li>
-            <li><strong>Levels and "All of them":</strong> today there is one department step where all assigned approvers must approve. Multiple ordered levels and "Any one of them" need backend work.</li>
-            <li><strong>To build:</strong> a table for these workflows, and changing the approval logic to read it (with today's Request Approvers as the fallback).</li>
+            <li><strong>Level by level:</strong> Level 1 approves first in the Approval Center; then Level 2, then Level 3.</li>
+            <li><strong>Any one / All:</strong> with "Any one of them", the first approval completes the level; with "All of them", everyone in the level must approve.</li>
+            <li><strong>By position:</strong> the approvers are whoever holds the position when the request is filed, so it keeps working when people change jobs.</li>
+            <li><strong>Rejection:</strong> a rejection at any level rejects the request.</li>
+            <li><strong>HR final approval:</strong> after the levels, HR approves in the Approval Center as usual.</li>
+            <li><strong>Approver access:</strong> approvers need View and Approve (or Edit) for that request type in Roles &amp; Permissions.</li>
+            <li><strong>Not set up:</strong> departments without a saved workflow use Departments › Request Approvers.</li>
           </ul>
         </section>
       </aside>

@@ -6,6 +6,7 @@ import PositionStats from '~/components/admin/departments/positions/PositionStat
 import PositionFilters from '~/components/admin/departments/positions/PositionFilters.vue'
 import PositionTable from '~/components/admin/departments/positions/PositionTable.vue'
 import BaseTableFooter from '~/components/shared-table/BaseTableFooter.vue'
+import TableLoading from '~/components/shared-table/TableLoading.vue'
 
 const {
   positions, departments, search, department, status, currentPage,
@@ -125,9 +126,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
       </div>
     </PageHeader>
 
-    <!-- LOADING / ERROR -->
-    <p v-if="loading" class="pm-note" role="status">Loading positions...</p>
-
+    <!-- ERROR -->
     <div v-if="errorMessage" class="page-error" role="alert">
       <p>{{ errorMessage }}</p>
       <button type="button" @click="refreshPositions">Retry</button>
@@ -147,10 +146,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
     />
 
     <!-- POSITIONS TABLE -->
-    <PositionTable :positions="paginatedPositions" @edit="openEdit" @delete="handleDelete" />
+    <TableLoading
+      v-if="loading"
+      title="Position Directory"
+      description="Company job positions, department assignments and status."
+      label="Loading positions..."
+    />
+    <PositionTable v-else :positions="paginatedPositions" @edit="openEdit" @delete="handleDelete" />
 
     <!-- REUSABLE PAGINATION -->
     <BaseTableFooter
+      v-if="!loading"
       v-model="currentPage"
       :showing-from="showingFrom"
       :showing-to="showingTo"

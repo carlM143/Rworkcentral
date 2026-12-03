@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, MapPin, X } from 'lucide-vue-next'
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronRight, MapPin, X } from 'lucide-vue-next'
 import {
   peso,
   useWageOrders,
@@ -11,21 +11,23 @@ import {
 } from '~/composables/admin/compensation/useWageOrders'
 
 /**
- * "+ New Minimum Wage": one wizard instead of Wage Orders → Publish → Apply.
+ * "+ New Minimum Wage": the only way to record a new regional minimum wage.
+ * It replaces Wage Orders → Add → Publish → Apply.
  *
- *   1. Region      regions with employees and their current minimum (Regional Rates)
- *   2. New rate    new daily minimum per classification and the effective date
- *   3. Employees   who is affected: below minimum (required) and above (optional)
- *   4. Confirm     publishes the wage order and creates the wage adjustments
+ *   1. Region & rate  pick the region; its current minimum is already filled in.
+ *                     Type either the increase (e.g. +₱20) or the new daily
+ *                     minimum; the other is computed.
+ *   2. Employees      who is affected: below minimum (required) and above (optional)
+ *   3. Confirm        publishes the wage order and creates the wage adjustments
  *
- * A draft wage order is saved at step 2 to list the employees; it is deleted
- * if HR cancels before confirming.
+ * A draft wage order is saved when leaving step 1 to list the employees; it is
+ * deleted if HR goes back or cancels before confirming.
  */
 const emit = defineEmits<{ close: [], done: [message: string] }>()
 
 const api = useWageOrders()
 
-const step = ref<1 | 2 | 3 | 4>(1)
+const step = ref<1 | 2 | 3>(1)
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -38,8 +40,10 @@ onMounted(async () => {
     const [m, r] = await Promise.all([api.meta(), api.regionalRates()])
     meta.value = m.data
     regional.value = r.data
+    // Only one region with employees: choose it right away.
+    if (regions.value.length === 1) pickRegion(regions.value[0]!)
   } catch (err) {
-    error.value = wageApiError(err, 'Unable to load regions.')
+    error.value = wageApiError(err, 'Unable to load regions.').message
   } finally {
     loading.value = false
   }
@@ -97,24 +101,51 @@ const today = new Date().toISOString().slice(0, 10)
 const form = reactive({
   effective_date: today,
   order_no: '',
-  rates: {} as Record<string, number | ''>,
+  showOrderNo: false,
+  rates: {} as Record<string, number | ''>,     // new daily minimum
+  increases: {} as Record<string, number | ''>, // amount added to the current minimum
 })
 
+const round2 = (v: number) => Math.round(v * 100) / 100
+
 const pickRegion = (r: RegionOption) => {
+  if (region.value?.code === r.code) return
   region.value = r
   form.rates = Object.fromEntries(r.classifications.map(c => [c.key, '']))
-  form.order_no = `${r.code}-${today.replace(/-/g, '')}`
+  form.increases = Object.fromEntries(r.classifications.map(c => [c.key, '']))
+  form.order_no = ''
   error.value = ''
-  step.value = 2
 }
 
 const rateRows = computed(() => region.value?.classifications ?? [])
 
-const rateErrors = computed(() =>
-  rateRows.value.filter(c => {
-    const v = Number(form.rates[c.key])
-    return !v || v <= 0
-  }).map(c => c.key),
+/** Typed the increase: new minimum = current + increase. */
+const onIncrease = (key: string, current: number | null, raw: string) => {
+  const v = raw === '' ? '' : Number(raw)
+  form.increases[key] = v
+  form.rates[key] = v === '' || current === null ? '' : round2(current + v)
+}
+
+/** Typed the new minimum: increase = new − current. */
+const onRate = (key: string, current: number | null, raw: string) => {
+  const v = raw === '' ? '' : Number(raw)
+  form.rates[key] = v
+  form.increases[key] = v === '' || current === null ? '' : round2(v - current)
+}
+
+const rateProblem = (c: { key: string, current: number | null }) => {
+  const v = Number(form.rates[c.key])
+  if (form.rates[c.key] === '' || !v || v <= 0) return 'Enter the increase or the new daily minimum.'
+  if (c.current !== null && v <= c.current) return 'The new minimum must be higher than the current one.'
+  return ''
+}
+
+const rateErrors = computed(() => rateRows.value.filter(c => rateProblem(c)).map(c => c.key))
+
+const canContinue = computed(() => !!region.value && !rateErrors.value.length && !!form.effective_date)
+
+const defaultOrderNo = computed(() =>
+  region.value ? `${region.value.code}-${form.effective_date.replace(/-/g, '')}` : '',
 )
 
 const draftId = ref<number | null>(null)
@@ -122,18 +153,63 @@ const people = ref<WageEmployee[]>([])
 const chosen = reactive(new Map<number, number>()) // employee_id → new salary
 
 const createDraftAndList = async () => {
-  if (!region.value) return
+  if (!region.value) {
+    error.value = 'Choose a region first.'
+    return
+  }
   if (rateErrors.value.length) {
-    error.value = 'Enter the new daily minimum for every classification.'
+    error.value = 'Check the new daily minimum of every classification.'
     return
   }
   busy.value = true
   error.value = ''
   try {
     if (draftId.value) await api.destroy(draftId.value).catch(() => undefined)
-    const created = await api.store({
+    const created = await storeDraft()
+    draftId.value = created.data.id
+    const list = await api.employees(created.data.id)
+    people.value = list.data
+    chosen.clear()
+    // Below the new minimum: required, pre-selected.
+    list.data
+      .filter(e => e.status === 'below' && !e.blocked_reason && e.suggested_salary)
+      .forEach(e => chosen.set(e.employee_id, e.suggested_salary!))
+    step.value = 2
+  } catch (err) {
+    const e = wageApiError(err, 'Unable to prepare the wage order.')
+    error.value = e.errors.order_no
+      ? 'This wage order number is already used. Type a different one, or leave it blank to number it automatically.'
+      : e.message
+  } finally {
+    busy.value = false
+  }
+}
+
+/**
+ * Save the draft wage order. With the number left blank, a free one is
+ * chosen: XI-20261203, then XI-20261203-2, -3 ... if it is already used.
+ */
+const storeDraft = async () => {
+  const typed = form.order_no.trim()
+  const base = typed || defaultOrderNo.value
+
+  for (let n = 1; n <= 20; n++) {
+    const orderNo = typed || n === 1 ? base : `${base}-${n}`
+    try {
+      return await saveDraft(orderNo)
+    } catch (err) {
+      const duplicate = !!wageApiError(err, '').errors.order_no
+      if (!duplicate || typed) throw err
+    }
+  }
+  throw new Error('No free wage order number.')
+}
+
+const saveDraft = (orderNo: string) => {
+  if (!region.value) throw new Error('Choose a region first.')
+  return api.store({
       region_code: region.value.code,
-      order_no: form.order_no.trim() || `${region.value.code}-${form.effective_date.replace(/-/g, '')}`,
+      order_no: orderNo,
       title: `Minimum wage increase — ${region.value.name}`,
       effective_date: form.effective_date,
       issued_date: null,
@@ -148,20 +224,6 @@ const createDraftAndList = async () => {
         notes: null,
       })),
     })
-    draftId.value = created.data.id
-    const list = await api.employees(created.data.id)
-    people.value = list.data
-    chosen.clear()
-    // Below the new minimum: required, pre-selected.
-    list.data
-      .filter(e => e.status === 'below' && !e.blocked_reason && e.suggested_salary)
-      .forEach(e => chosen.set(e.employee_id, e.suggested_salary!))
-    step.value = 3
-  } catch (err) {
-    error.value = wageApiError(err, 'Unable to prepare the wage order.')
-  } finally {
-    busy.value = false
-  }
 }
 
 // =====================================================
@@ -178,6 +240,57 @@ const toggle = (e: WageEmployee) => {
 }
 
 const skippedBelow = computed(() => below.value.filter(e => !chosen.has(e.employee_id)).length)
+
+// Employees grouped by department: one check selects the whole department.
+interface DepartmentGroup {
+  key: string
+  name: string
+  people: WageEmployee[]
+  belowCount: number
+}
+
+const departmentGroups = computed<DepartmentGroup[]>(() => {
+  const map = new Map<string, DepartmentGroup>()
+  for (const e of [...below.value, ...above.value]) {
+    const key = String(e.department_id ?? 'none')
+    const group = map.get(key) ?? { key, name: e.department ?? 'No department', people: [], belowCount: 0 }
+    group.people.push(e)
+    if (e.status === 'below') group.belowCount++
+    map.set(key, group)
+  }
+  // Departments with employees below the minimum first, then by name.
+  return [...map.values()]
+    .map(g => ({ ...g, people: g.people.sort((a, b) => (a.status === 'below' ? 0 : 1) - (b.status === 'below' ? 0 : 1) || a.name.localeCompare(b.name)) }))
+    .sort((a, b) => (b.belowCount > 0 ? 1 : 0) - (a.belowCount > 0 ? 1 : 0) || a.name.localeCompare(b.name))
+})
+
+const chosenIn = (g: DepartmentGroup) => g.people.filter(e => chosen.has(e.employee_id)).length
+const groupState = (g: DepartmentGroup): 'all' | 'some' | 'none' => {
+  const n = chosenIn(g)
+  return n === 0 ? 'none' : n === g.people.length ? 'all' : 'some'
+}
+
+const toggleGroup = (g: DepartmentGroup) => {
+  if (groupState(g) === 'all') {
+    g.people.forEach(e => chosen.delete(e.employee_id))
+  } else {
+    g.people.forEach(e => {
+      if (!chosen.has(e.employee_id) && e.suggested_salary) chosen.set(e.employee_id, e.suggested_salary)
+    })
+  }
+}
+
+const allEligible = computed(() => [...below.value, ...above.value])
+const selectAll = () => allEligible.value.forEach(e => {
+  if (!chosen.has(e.employee_id) && e.suggested_salary) chosen.set(e.employee_id, e.suggested_salary)
+})
+const selectRequiredOnly = () => {
+  chosen.clear()
+  below.value.forEach(e => { if (e.suggested_salary) chosen.set(e.employee_id, e.suggested_salary) })
+}
+
+const collapsed = reactive(new Set<string>())
+const toggleCollapse = (key: string) => (collapsed.has(key) ? collapsed.delete(key) : collapsed.add(key))
 
 const selected = computed(() => people.value.filter(e => chosen.has(e.employee_id)))
 const dailyIncrease = computed(() => selected.value.reduce((sum, e) => {
@@ -216,7 +329,7 @@ const confirm = async () => {
       ? `New minimum for ${region.value?.name} saved. ${created} wage adjustment(s) are waiting for approval.`
       : `New minimum for ${region.value?.name} saved (wage order #${id}). No employees needed an adjustment.`)
   } catch (err) {
-    error.value = wageApiError(err, 'Unable to save. Nothing was published if this was the first error.')
+    error.value = wageApiError(err, 'Unable to save. Nothing was published if this was the first error.').message
   } finally {
     busy.value = false
   }
@@ -228,14 +341,14 @@ const close = async () => {
 }
 
 const back = async () => {
-  if (step.value === 3 && draftId.value) {
+  if (step.value === 2 && draftId.value) {
     await api.destroy(draftId.value).catch(() => undefined)
     draftId.value = null
   }
-  step.value = (step.value - 1) as 1 | 2 | 3
+  step.value = (step.value - 1) as 1 | 2
 }
 
-const STEPS = ['Region', 'New minimum', 'Employees', 'Confirm']
+const STEPS = ['Region & new rate', 'Employees', 'Confirm']
 const date = (v: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${v}T00:00:00`))
 </script>
 
@@ -259,104 +372,211 @@ const date = (v: string) => new Intl.DateTimeFormat('en-US', { month: 'short', d
       <div class="body">
         <p v-if="error" class="error" role="alert"><AlertTriangle :size="15" /> {{ error }}</p>
 
-        <!-- STEP 1 -->
+        <!-- STEP 1: REGION & NEW RATE -->
         <template v-if="step === 1">
           <div v-if="loading" class="state">Loading regions...</div>
           <div v-else-if="!regions.length" class="state">
             <strong>No work locations with a region yet</strong>
             <span>Set each location’s region in Compensation › Regional Rates.</span>
           </div>
-          <div v-else class="regions">
-            <button v-for="r in regions" :key="r.code" type="button" class="region" @click="pickRegion(r)">
-              <span class="pin"><MapPin :size="18" /></span>
-              <span class="region-text">
-                <strong>{{ r.name }}</strong>
-                <small>{{ r.employees }} employee(s) · {{ r.locations.join(', ') }}</small>
-                <small v-for="c in r.classifications" :key="c.key">
-                  {{ c.name }}: <b>{{ c.current ? `${peso(c.current)}/day` : 'no minimum yet' }}</b>
-                </small>
-              </span>
-              <ArrowRight :size="16" class="go" />
-            </button>
-          </div>
-        </template>
-
-        <!-- STEP 2 -->
-        <template v-else-if="step === 2 && region">
-          <p class="lead"><strong>{{ region.name }}</strong> · {{ region.employees }} employee(s)</p>
-          <div class="rates">
-            <div v-for="c in rateRows" :key="c.key" class="rate">
-              <label :for="`rate-${c.key}`">{{ c.name }}</label>
-              <small>Current: {{ c.current ? `${peso(c.current)}/day` : 'none' }}</small>
-              <div class="money">
-                <span>₱</span>
-                <input :id="`rate-${c.key}`" v-model.number="form.rates[c.key]" type="number" min="1" step="0.01" placeholder="New daily minimum">
+          <template v-else>
+            <div>
+              <p class="step-label"><span>1</span> Which region has a new minimum wage?</p>
+              <div class="region-chips" role="radiogroup" aria-label="Region">
+                <button
+                  v-for="r in regions"
+                  :key="r.code"
+                  type="button"
+                  role="radio"
+                  class="region-chip"
+                  :class="{ on: region?.code === r.code }"
+                  :aria-checked="region?.code === r.code"
+                  @click="pickRegion(r)"
+                >
+                  <MapPin :size="15" />
+                  <span>
+                    <strong>{{ r.name }}</strong>
+                    <small>{{ r.employees }} employee(s) · {{ r.locations.join(', ') }}</small>
+                  </span>
+                  <Check v-if="region?.code === r.code" :size="16" class="tick" />
+                </button>
               </div>
-              <small v-if="c.current && Number(form.rates[c.key]) > c.current" class="inc">+{{ peso(Number(form.rates[c.key]) - c.current) }} a day</small>
             </div>
-          </div>
-          <div class="grid2">
-            <div>
-              <label for="nmw-date">Effective date</label>
-              <input id="nmw-date" v-model="form.effective_date" type="date">
-            </div>
-            <div>
-              <label for="nmw-no">Wage order no.</label>
-              <input id="nmw-no" v-model="form.order_no" maxlength="50" placeholder="e.g. RB XI-24">
-              <small>From the wage board, or keep the suggested number.</small>
-            </div>
-          </div>
+
+            <template v-if="region">
+              <div>
+                <p class="step-label"><span>2</span> How much is the increase?</p>
+                <div class="rate-cards">
+                  <div v-for="c in rateRows" :key="c.key" class="rate-card" :class="{ bad: form.rates[c.key] !== '' && rateProblem(c) }">
+                    <div class="rate-head">
+                      <strong>{{ c.name }}</strong>
+                      <span class="current">Current: <b>{{ c.current ? `${peso(c.current)}/day` : 'none yet' }}</b></span>
+                    </div>
+
+                    <template v-if="c.current !== null">
+                      <div class="linked">
+                        <div>
+                          <label :for="`inc-${c.key}`">Increase per day</label>
+                          <div class="money">
+                            <span>+₱</span>
+                            <input
+                              :id="`inc-${c.key}`"
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              placeholder="0.00"
+                              :value="form.increases[c.key]"
+                              @input="onIncrease(c.key, c.current, ($event.target as HTMLInputElement).value)"
+                            >
+                          </div>
+                        </div>
+                        <span class="or">or</span>
+                        <div>
+                          <label :for="`rate-${c.key}`">New daily minimum</label>
+                          <div class="money">
+                            <span>₱</span>
+                            <input
+                              :id="`rate-${c.key}`"
+                              type="number"
+                              min="1"
+                              step="0.01"
+                              placeholder="0.00"
+                              :value="form.rates[c.key]"
+                              @input="onRate(c.key, c.current, ($event.target as HTMLInputElement).value)"
+                            >
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+
+                    <!-- No minimum on record yet: only the new minimum -->
+                    <div v-else>
+                      <label :for="`rate-${c.key}`">New daily minimum</label>
+                      <div class="money">
+                        <span>₱</span>
+                        <input
+                          :id="`rate-${c.key}`"
+                          type="number"
+                          min="1"
+                          step="0.01"
+                          placeholder="0.00"
+                          :value="form.rates[c.key]"
+                          @input="onRate(c.key, c.current, ($event.target as HTMLInputElement).value)"
+                        >
+                      </div>
+                    </div>
+
+                    <p v-if="form.rates[c.key] !== '' && !rateProblem(c) && c.current !== null" class="result">
+                      {{ peso(c.current) }} → <b>{{ peso(Number(form.rates[c.key])) }}</b> a day
+                    </p>
+                    <p v-else-if="form.rates[c.key] !== '' && rateProblem(c)" class="result bad">{{ rateProblem(c) }}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <p class="step-label"><span>3</span> When does it take effect?</p>
+                <div class="grid2">
+                  <div>
+                    <label for="nmw-date">Effective date</label>
+                    <input id="nmw-date" v-model="form.effective_date" type="date">
+                  </div>
+                  <div>
+                    <template v-if="form.showOrderNo">
+                      <label for="nmw-no">Wage order no. (optional)</label>
+                      <input id="nmw-no" v-model="form.order_no" maxlength="50" :placeholder="defaultOrderNo">
+                      <small>From the wage board, e.g. RB XI-24. Blank uses {{ defaultOrderNo }}.</small>
+                    </template>
+                    <button v-else type="button" class="link-btn" @click="form.showOrderNo = true">
+                      + Add the wage order no. (optional)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </template>
         </template>
 
-        <!-- STEP 3 -->
-        <template v-else-if="step === 3">
+        <!-- STEP 2: EMPLOYEES, GROUPED BY DEPARTMENT -->
+        <template v-else-if="step === 2">
           <p class="lead">
             New minimum effective <strong>{{ date(form.effective_date) }}</strong>.
-            Check who gets a salary adjustment; you can change the new salary.
+            Check a department to include all its employees, or check employees one by one. You can change the new salary.
           </p>
 
-          <section class="group">
-            <h3>Below the new minimum <span class="req">Required by law</span></h3>
-            <p v-if="!below.length" class="muted">No employee is below the new minimum.</p>
-            <label v-for="e in below" :key="e.employee_id" class="person" :class="{ off: !chosen.has(e.employee_id) }">
-              <input type="checkbox" :checked="chosen.has(e.employee_id)" @change="toggle(e)">
-              <span class="who"><strong>{{ e.name }}</strong><small>{{ e.emp_id }} · {{ e.department ?? '—' }} · {{ e.salary_type }}</small></span>
-              <span class="from">{{ peso(e.current_salary) }}</span>
-              <span class="arrow">→</span>
-              <input v-if="chosen.has(e.employee_id)" class="new" :class="{ bad: salaryInvalid(e) }" type="number" step="0.01" :value="chosen.get(e.employee_id)" :aria-label="`New salary for ${e.name}`" @input="chosen.set(e.employee_id, Number(($event.target as HTMLInputElement).value))">
-              <span v-else class="muted">not included</span>
-            </label>
-            <p v-if="skippedBelow" class="warn"><AlertTriangle :size="14" /> {{ skippedBelow }} employee(s) below the minimum are not included. Paying below the minimum wage is a violation unless they are exempted.</p>
+          <div v-if="departmentGroups.length" class="bulk">
+            <span><strong>{{ selected.length }}</strong> of {{ allEligible.length }} employee(s) selected</span>
+            <span class="spacer" />
+            <button type="button" class="link-btn" @click="selectRequiredOnly">Below minimum only</button>
+            <button type="button" class="link-btn" @click="selectAll">Select all</button>
+          </div>
+
+          <p v-if="!departmentGroups.length" class="muted">No employee needs a salary adjustment for this minimum.</p>
+
+          <section v-for="g in departmentGroups" :key="g.key" class="dept" :class="{ open: !collapsed.has(g.key) }">
+            <header class="dept-head">
+              <input
+                type="checkbox"
+                :checked="groupState(g) === 'all'"
+                :indeterminate.prop="groupState(g) === 'some'"
+                :aria-label="`Include all employees of ${g.name}`"
+                @change="toggleGroup(g)"
+              >
+              <button type="button" class="dept-title" :aria-expanded="!collapsed.has(g.key)" @click="toggleCollapse(g.key)">
+                <strong>{{ g.name }}</strong>
+                <small>
+                  {{ chosenIn(g) }}/{{ g.people.length }} selected
+                  <template v-if="g.belowCount"> · <span class="req-text">{{ g.belowCount }} below minimum</span></template>
+                </small>
+              </button>
+              <button type="button" class="icon-btn small" :aria-label="collapsed.has(g.key) ? 'Show employees' : 'Hide employees'" @click="toggleCollapse(g.key)">
+                <ChevronRight :size="16" class="chev" />
+              </button>
+            </header>
+
+            <div v-if="!collapsed.has(g.key)" class="dept-people">
+              <label v-for="e in g.people" :key="e.employee_id" class="person" :class="{ off: !chosen.has(e.employee_id) }">
+                <input type="checkbox" :checked="chosen.has(e.employee_id)" @change="toggle(e)">
+                <span class="who">
+                  <strong>{{ e.name }} <span v-if="e.status === 'below'" class="req">Required</span></strong>
+                  <small>{{ e.emp_id }} · {{ e.position ?? '—' }} · {{ e.salary_type }}</small>
+                </span>
+                <span class="from">{{ peso(e.current_salary) }}</span>
+                <span class="arrow">→</span>
+                <input
+                  v-if="chosen.has(e.employee_id)"
+                  class="new"
+                  :class="{ bad: salaryInvalid(e) }"
+                  type="number"
+                  step="0.01"
+                  :value="chosen.get(e.employee_id)"
+                  :aria-label="`New salary for ${e.name}`"
+                  @input="chosen.set(e.employee_id, Number(($event.target as HTMLInputElement).value))"
+                >
+                <span v-else class="muted">{{ e.status === 'below' ? 'not included' : `suggested ${peso(e.suggested_salary)}` }}</span>
+              </label>
+            </div>
           </section>
 
-          <section v-if="above.length" class="group">
-            <h3>Already at or above the minimum <span class="opt">Optional</span></h3>
-            <label v-for="e in above" :key="e.employee_id" class="person" :class="{ off: !chosen.has(e.employee_id) }">
-              <input type="checkbox" :checked="chosen.has(e.employee_id)" @change="toggle(e)">
-              <span class="who"><strong>{{ e.name }}</strong><small>{{ e.emp_id }} · {{ e.department ?? '—' }} · {{ e.salary_type }}</small></span>
-              <span class="from">{{ peso(e.current_salary) }}</span>
-              <span class="arrow">→</span>
-              <input v-if="chosen.has(e.employee_id)" class="new" type="number" step="0.01" :value="chosen.get(e.employee_id)" :aria-label="`New salary for ${e.name}`" @input="chosen.set(e.employee_id, Number(($event.target as HTMLInputElement).value))">
-              <span v-else class="muted">suggested {{ peso(e.suggested_salary) }}</span>
-            </label>
-          </section>
+          <p v-if="skippedBelow" class="warn"><AlertTriangle :size="14" /> {{ skippedBelow }} employee(s) below the minimum are not included. Paying below the minimum wage is a violation unless they are exempted.</p>
 
           <section v-if="blocked.length" class="group">
             <h3>Cannot be included now</h3>
             <div v-for="e in blocked" :key="e.employee_id" class="person blocked">
-              <span class="who"><strong>{{ e.name }}</strong><small>{{ e.blocked_reason }}</small></span>
+              <span class="who"><strong>{{ e.name }}</strong><small>{{ e.department ?? '—' }} · {{ e.blocked_reason }}</small></span>
             </div>
           </section>
         </template>
 
-        <!-- STEP 4 -->
-        <template v-else-if="step === 4 && region">
+        <!-- STEP 3: CONFIRM -->
+        <template v-else-if="step === 3 && region">
           <div class="summary">
             <div><small>Region</small><strong>{{ region.name }}</strong></div>
             <div><small>Effective</small><strong>{{ date(form.effective_date) }}</strong></div>
-            <div><small>Wage order</small><strong>{{ form.order_no }}</strong></div>
+            <div><small>Wage order</small><strong>{{ form.order_no.trim() || defaultOrderNo }}</strong></div>
             <div v-for="c in rateRows" :key="c.key"><small>{{ c.name }}</small><strong>{{ c.current ? `${peso(c.current)} → ` : '' }}{{ peso(Number(form.rates[c.key])) }}/day</strong></div>
             <div><small>Salary adjustments</small><strong>{{ selected.length }} employee(s)</strong></div>
+            <div v-for="g in departmentGroups.filter(d => chosenIn(d))" :key="`sum-${g.key}`"><small>{{ g.name }}</small><strong>{{ chosenIn(g) }} employee(s)</strong></div>
             <div v-if="dailyIncrease"><small>Added daily cost (below-minimum)</small><strong>{{ peso(dailyIncrease) }}</strong></div>
           </div>
           <p class="note">
@@ -371,13 +591,13 @@ const date = (v: string) => new Intl.DateTimeFormat('en-US', { month: 'short', d
         <button v-if="step > 1" type="button" class="btn ghost" :disabled="busy" @click="back"><ArrowLeft :size="15" /> Back</button>
         <span class="spacer" />
         <button type="button" class="btn ghost" :disabled="busy" @click="close">Cancel</button>
-        <button v-if="step === 2" type="button" class="btn primary" :disabled="busy" @click="createDraftAndList">
+        <button v-if="step === 1" type="button" class="btn primary" :disabled="busy || !canContinue" @click="createDraftAndList">
           {{ busy ? 'Checking employees...' : 'Next: employees' }} <ArrowRight :size="15" />
         </button>
-        <button v-if="step === 3" type="button" class="btn primary" :disabled="busy || anyInvalid" @click="step = 4">
+        <button v-if="step === 2" type="button" class="btn primary" :disabled="busy || anyInvalid" @click="step = 3">
           Review ({{ selected.length }}) <ArrowRight :size="15" />
         </button>
-        <button v-if="step === 4" type="button" class="btn primary" :disabled="busy" @click="confirm">
+        <button v-if="step === 3" type="button" class="btn primary" :disabled="busy" @click="confirm">
           <Check :size="15" /> {{ busy ? 'Saving...' : selected.length ? `Save and create ${selected.length} adjustment(s)` : 'Save new minimum' }}
         </button>
       </footer>
@@ -400,7 +620,7 @@ const date = (v: string) => new Intl.DateTimeFormat('en-US', { month: 'short', d
 .steps li.on span { border-color: var(--primary); background: var(--primary); color: #fff; }
 .steps li.done span { border-color: var(--green); background: var(--green-soft); color: var(--green); }
 
-.body { display: grid; flex: 1; gap: 14px; overflow-y: auto; padding: 18px 22px; }
+.body { display: grid; flex: 1 1 auto; min-height: 0; align-content: start; grid-auto-rows: max-content; gap: 14px; overflow-y: auto; padding: 18px 22px; }
 .state { display: grid; min-height: 160px; place-items: center; align-content: center; gap: 6px; color: var(--text-muted); font-size: 13px; text-align: center; }
 .state strong { color: var(--text-primary); }
 .error { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 9px; background: var(--red-soft); color: var(--red); font-size: 13px; }
@@ -425,7 +645,7 @@ small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 11
 .rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .rate { padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card-soft); }
 .money { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
-.money span { color: var(--text-muted); font-weight: 700; }
+.money span { flex-shrink: 0; color: var(--text-muted); font-weight: 700; white-space: nowrap; }
 .inc { color: var(--green); font-weight: 700; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
@@ -459,8 +679,58 @@ small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 11
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
+/* STEP 1 */
+.step-label { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--text-primary); font-size: 14px; font-weight: 700; }
+.step-label span { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; background: var(--primary-soft); color: var(--primary); font-size: 11px; }
+.region-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.region-chip { display: flex; align-items: center; gap: 10px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-card-soft); color: var(--text-secondary); font-family: inherit; text-align: left; cursor: pointer; }
+.region-chip span { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.region-chip strong { color: var(--text-primary); font-size: 13px; }
+.region-chip small { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.region-chip:hover, .region-chip:focus-visible { border-color: var(--primary); outline: none; }
+.region-chip.on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.tick { color: var(--primary); }
+.rate-cards { display: grid; gap: 10px; }
+.rate-card { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card-soft); }
+.rate-card.bad { border-color: color-mix(in srgb, var(--red) 55%, var(--border)); }
+.rate-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.rate-head strong { color: var(--text-primary); font-size: 14px; }
+.current { color: var(--text-secondary); font-size: 13px; }
+.current b { color: var(--text-primary); }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick button { height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--text-secondary); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.quick button:hover, .quick button.on { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+.linked { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 10px; }
+.linked .money, .rate-card .money { margin-top: 0; }
+.or { padding-bottom: 11px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.result { margin: 0; color: var(--green); font-size: 13px; }
+.result b { font-size: 15px; }
+.result.bad { color: var(--red); }
+.link-btn { margin-top: 22px; padding: 0; border: 0; background: transparent; color: var(--primary); font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+
+/* STEP 2: departments */
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 10px; background: var(--bg-card-soft); color: var(--text-secondary); font-size: 13px; }
+.bulk strong { color: var(--text-primary); }
+.bulk .link-btn { margin: 0; }
+.dept { flex-shrink: 0; border: 1px solid var(--border); border-radius: 12px; }
+.dept-head { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px 12px 0 0; background: var(--bg-card-soft); }
+.dept:not(.open) .dept-head { border-radius: 12px; }
+.dept-head input[type='checkbox'] { width: 17px; height: 17px; flex-shrink: 0; accent-color: var(--primary); }
+.dept-title { display: grid; flex: 1; gap: 1px; padding: 0; border: 0; background: transparent; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+.dept-title strong { color: var(--text-primary); font-size: 14px; }
+.dept-title small { margin: 0; }
+.req-text { color: var(--red); font-weight: 700; }
+.icon-btn.small { width: 28px; height: 28px; }
+.chev { transition: transform 0.15s ease; }
+.dept.open .chev { transform: rotate(90deg); }
+.dept-people { display: grid; gap: 6px; padding: 10px; }
+.who .req { margin-left: 6px; vertical-align: middle; }
+
 @media (max-width: 700px) {
   .grid2 { grid-template-columns: 1fr; }
+  .linked { grid-template-columns: 1fr; }
+  .or { padding: 0; }
+  .link-btn { margin-top: 0; }
   .person { grid-template-columns: 20px 1fr; }
   .person .from, .person .arrow { display: none; }
   .person .new, .person .muted { grid-column: 2; }

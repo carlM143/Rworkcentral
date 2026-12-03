@@ -3,6 +3,7 @@ import { Plus, RotateCcw, BriefcaseBusiness, CheckCircle } from 'lucide-vue-next
 import EmploymentTypeModal from '~/components/admin/employmentTypes/EmploymentTypeModal.vue'
 import EmploymentTypeTable from '~/components/admin/employmentTypes/EmploymentTypeTable.vue'
 import EmploymentTypeDeleteModal from '~/components/admin/employmentTypes/EmploymentTypeDeleteModal.vue'
+import TableLoading from '~/components/shared-table/TableLoading.vue'
 import type { EmploymentTypePayload, EmploymentTypeRecord } from '~/composables/admin/employmentTypes/useEmploymentTypeApi'
 
 const {
@@ -130,11 +131,16 @@ const confirmDelete = async (item: EmploymentTypeRecord) => {
       </AppButton>
     </div>
 
-    <p v-if="loading" class="loading-text" role="status">Loading employment types...</p>
+    <TableLoading
+      v-if="loading"
+      title="Employment Types"
+      description="Employee classifications, categories and appointment statuses."
+      label="Loading employment types..."
+    />
 
     <!-- TABLE -->
     <EmploymentTypeTable
-      v-if="!loading"
+      v-else
       :employment-types="filteredEmploymentTypes"
       @edit="openEditModal"
       @delete="promptDelete"
@@ -172,6 +178,5 @@ const confirmDelete = async (item: EmploymentTypeRecord) => {
 .stat-card span { display: block; color: var(--text-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
 .stat-card strong { display: block; margin-top: 3px; color: var(--text-primary); font-size: 20px; font-weight: 750; }
 .filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; margin-bottom: 16px; }
-.loading-text { text-align: center; padding: 30px; color: var(--text-muted); font-size: 11px; }
 @media (max-width: 700px) { .stats-grid { grid-template-columns: 1fr; } }
 </style>

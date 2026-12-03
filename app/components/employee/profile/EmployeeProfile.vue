@@ -22,6 +22,7 @@ import {
 import EmployeePhotoModal from './EmployeePhotoModal.vue'
 import { employeeTenure } from '~/utils/employeeTenure'
 import type { EmployeeRequirement } from '~/composables/employee/useEmployeePortal'
+import { usePasswordPolicy } from '~/composables/shared/usePasswordPolicy'
 
 const {
   profile,
@@ -39,7 +40,13 @@ const {
 const today = ref(new Date())
 let dateRefresh: ReturnType<typeof setInterval> | undefined
 
+// Password rules from Settings › System Settings
+const passwordPolicy = usePasswordPolicy()
+const { user: authUser, refreshUser } = useAuth()
+const passwordExpired = computed(() => !!(authUser.value as { password_expired?: boolean } | null)?.password_expired)
+
 onMounted(() => {
+  passwordPolicy.load()
   dateRefresh = setInterval(() => { today.value = new Date() }, 60_000)
   if (!profile.value.rawEmpId) {
     fetchProfile()
@@ -117,6 +124,7 @@ const showNewPassword = ref(false)
 const showConfirmPassword = ref(false)
 const passwordSuccessMessage = ref('')
 const clientPasswordError = ref('')
+const passwordChecks = computed(() => passwordPolicy.checksFor(newPassword.value, confirmPassword.value))
 
 const handleSavePassword = async () => {
   passwordSuccessMessage.value = ''
@@ -126,8 +134,9 @@ const handleSavePassword = async () => {
     clientPasswordError.value = 'Please provide your current password.'
     return
   }
-  if (!newPassword.value || newPassword.value.length < 8) {
-    clientPasswordError.value = 'New password must be at least 8 characters long.'
+  const unmet = passwordPolicy.checksFor(newPassword.value).find(check => !check.ok)
+  if (unmet) {
+    clientPasswordError.value = `New password needs: ${unmet.label.toLowerCase()}.`
     return
   }
   if (newPassword.value !== confirmPassword.value) {
@@ -146,6 +155,7 @@ const handleSavePassword = async () => {
     currentPassword.value = ''
     newPassword.value = ''
     confirmPassword.value = ''
+    await refreshUser() // clears the "password expired" notice
     setTimeout(() => { passwordSuccessMessage.value = '' }, 6000)
   }
 }
@@ -722,7 +732,12 @@ watch(passwordSuccessMessage, (value) => {
       </header>
 
       <p class="note">
-        Update your employee account password. Passwords must be at least 8 characters long and match confirmation.
+        Update your employee account password. {{ passwordPolicy.summary.value }}
+      </p>
+
+      <p v-if="passwordExpired" class="status-banner warning" role="alert">
+        <AlertCircle :size="16" />
+        <span>Your password has expired. Change it to keep using the employee portal.</span>
       </p>
 
 
@@ -761,8 +776,7 @@ watch(passwordSuccessMessage, (value) => {
               v-model="newPassword"
               :type="showNewPassword ? 'text' : 'password'"
               autocomplete="new-password"
-              placeholder="At least 8 characters"
-              minlength="8"
+              :placeholder="`At least ${passwordPolicy.policy.value.min_length} characters`"
               required
             >
             <button
@@ -785,7 +799,6 @@ watch(passwordSuccessMessage, (value) => {
               :type="showConfirmPassword ? 'text' : 'password'"
               autocomplete="new-password"
               placeholder="Repeat your new password"
-              minlength="8"
               required
             >
             <button
@@ -799,6 +812,14 @@ watch(passwordSuccessMessage, (value) => {
             </button>
           </div>
         </label>
+
+        <ul class="wide password-checks" aria-label="Password requirements">
+          <li v-for="check in passwordChecks" :key="check.label" :class="{ ok: check.ok }">
+            <CheckCircle2 v-if="check.ok" :size="14" />
+            <AlertCircle v-else :size="14" />
+            {{ check.label }}
+          </li>
+        </ul>
 
         <div class="wide actions">
           <button type="submit" class="primary" :disabled="isSavingPassword">
@@ -1252,4 +1273,26 @@ td { color: var(--text-secondary); }
   .actions { flex-direction: column; }
   .actions button { width: 100%; }
 }
+.password-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.password-checks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.password-checks li.ok { color: var(--green, #16a34a); }
+.status-banner.warning {
+  border-color: color-mix(in srgb, var(--orange, #f59e0b) 45%, var(--border));
+  background: color-mix(in srgb, var(--orange, #f59e0b) 10%, var(--bg-card));
+  color: var(--text-primary);
+}
 </style>
+
