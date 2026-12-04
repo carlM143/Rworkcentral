@@ -19,6 +19,7 @@ import {
   useAccountApi,
   type AccountRecord,
 } from '~/composables/admin/account/useAccountApi'
+import { usePasswordPolicy } from '~/composables/shared/usePasswordPolicy'
 
 definePageMeta({
   layout: 'admin',
@@ -52,7 +53,12 @@ const load = async () => {
   }
 }
 
-onMounted(load)
+const passwordPolicy = usePasswordPolicy()
+
+onMounted(() => {
+  load()
+  passwordPolicy.load()
+})
 
 const initials = computed(() =>
   (account.value?.name ?? 'U')
@@ -122,12 +128,12 @@ const show = reactive({ current: false, next: false, confirm: false })
 const passwordErrors = ref<Record<string, string[]>>({})
 const savingPassword = ref(false)
 
-const checks = computed(() => [
-  { label: 'At least 8 characters', ok: password.next.length >= 8 },
-  { label: 'A letter', ok: /[A-Za-z]/.test(password.next) },
-  { label: 'A number', ok: /\d/.test(password.next) },
-  { label: 'Matches the confirmation', ok: !!password.next && password.next === password.confirm },
-])
+// Rules from Settings › System Settings
+const checks = computed(() => passwordPolicy.checksFor(password.next, password.confirm))
+
+// Password older than the limit set in System Settings
+const { user: authUser } = useAuth()
+const passwordExpired = computed(() => !!(authUser.value as { password_expired?: boolean } | null)?.password_expired)
 
 const passwordReady = computed(() => !!password.current && checks.value.every(c => c.ok))
 
@@ -145,6 +151,7 @@ const changePassword = async () => {
     })
     account.value = response.data
     Object.assign(password, { current: '', next: '', confirm: '' })
+    await refreshUser() // clears the "password expired" notice
     success('Password changed', password.signOutOthers ? 'Other devices were signed out.' : response.message)
   } catch (err) {
     const e = accountApiError(err, 'Unable to change your password.')
@@ -253,9 +260,12 @@ const fieldError = (bag: Record<string, string[]>, key: string) => bag[key]?.[0]
             <span class="panel-icon"><KeyRound :size="17" /></span>
             <div>
               <h2>Change Password</h2>
-              <p>Use at least 8 characters with letters and numbers.</p>
+              <p>{{ passwordPolicy.summary.value }}</p>
             </div>
           </header>
+          <p v-if="passwordExpired" class="expired-notice" role="alert">
+            Your password has expired. Change it to keep using RWorkCentral.
+          </p>
           <form class="panel-body" @submit.prevent="changePassword">
             <div class="form-grid">
               <div class="field wide" :class="{ invalid: fieldError(passwordErrors, 'current_password') }">
@@ -402,4 +412,14 @@ const fieldError = (bag: Record<string, string[]>, key: string) => bag[key]?.[0]
 
 .sessions p { margin: 0 0 12px; color: var(--text-secondary); font-size: 13px; }
 .sessions strong { color: var(--text-primary); }
+.expired-notice {
+  margin: 0 18px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--orange, #f59e0b) 45%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--orange, #f59e0b) 10%, var(--bg-card));
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
 </style>

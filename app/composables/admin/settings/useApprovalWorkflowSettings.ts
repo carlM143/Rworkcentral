@@ -1,15 +1,3 @@
-/**
- * Approval Workflow settings — UI MOCK-UP.
- *
- * Real data (read-only): companies, departments and positions come from
- * GET /admin/employees/form-options?company_id=&department_id=
- *
- * Mock data: the workflows are kept in memory (useState) and are lost on a
- * full page reload. Nothing here changes how requests are approved today.
- * Possible endpoints if this is built:
- *   GET /admin/settings/approval-workflows?company_id=
- *   PUT /admin/settings/approval-workflows/{department}
- */
 import type {
   ApprovalCompanyOption,
   ApprovalDepartmentOption,
@@ -19,6 +7,13 @@ import type {
   ApprovalRequestTypeMeta,
   DepartmentApprovalWorkflow,
 } from '~/types/settings/approvalWorkflow'
+
+/**
+ * Settings › Approval Workflow.
+ *   GET /admin/settings/approval-workflows?company_id=   configured types per department
+ *   GET /admin/settings/approval-workflows/{department}
+ *   PUT /admin/settings/approval-workflows/{department}
+ */
 
 export const APPROVAL_REQUEST_TYPES: ApprovalRequestTypeMeta[] = [
   { type: 'leave', label: 'Leave', description: 'Vacation, sick and other leave' },
@@ -34,40 +29,37 @@ export const MAX_APPROVAL_LEVELS = 3
 
 let levelSeq = 0
 export const newApprovalLevel = (departmentId: number | null): ApprovalLevel => ({
-  id: `lvl-${Date.now()}-${++levelSeq}`,
+  id: `lvl-new-${Date.now()}-${++levelSeq}`,
   department_id: departmentId,
   position_ids: [],
   rule: 'any',
 })
 
-/** New department: every request type needs approval, no levels yet, HR gives the final approval. */
-const emptyWorkflow = (companyId: number, departmentId: number): DepartmentApprovalWorkflow => ({
-  company_id: companyId,
-  department_id: departmentId,
-  flows: APPROVAL_REQUEST_TYPES.map(({ type }): ApprovalRequestFlow => ({
-    type,
-    requires_approval: true,
-    levels: [],
-    hr_final: true,
-  })),
-  updated_at: null,
-})
-
-const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
-const delay = () => new Promise(resolve => setTimeout(resolve, 200))
-const key = (companyId: number, departmentId: number) => `${companyId}:${departmentId}`
-
 /** A flow counts as configured when it is auto-approved or has at least one level with positions. */
 export const isFlowConfigured = (flow: ApprovalRequestFlow) =>
   !flow.requires_approval || flow.levels.some(level => level.position_ids.length > 0)
 
+interface ApiResponse<T> {
+  success: boolean
+  message?: string
+  data: T
+}
+
+/** Laravel error → readable message */
+export const approvalWorkflowError = (error: unknown, fallback: string) => {
+  const e = error as { data?: { message?: string, errors?: Record<string, string[]> } }
+  const first = Object.values(e?.data?.errors ?? {})[0]?.[0]
+  return first ?? e?.data?.message ?? fallback
+}
+
 export const useApprovalWorkflowSettings = () => {
+  const { $api } = useNuxtApp()
   const { getFormOptions } = useEmployeeApi()
 
-  // Mock store, shared while the app is open
-  const saved = useState<Record<string, DepartmentApprovalWorkflow>>('settings-approval-workflows', () => ({}))
+  // Configured request types per department of the selected company
+  const counts = useState<Record<number, number>>('approval-workflow-counts', () => ({}))
 
-  /* ---------------- options (real, read-only) ---------------- */
+  /* ---------------- options (companies, departments, positions) ---------------- */
 
   const loadCompanies = async (): Promise<ApprovalCompanyOption[]> =>
     (await getFormOptions()).data.companies
@@ -78,23 +70,55 @@ export const useApprovalWorkflowSettings = () => {
   const loadPositions = async (companyId: number, departmentId: number): Promise<ApprovalPositionOption[]> =>
     (await getFormOptions({ companyId, departmentId })).data.positions
 
-  /* ---------------- workflows (mock) ---------------- */
+  /* ---------------- workflows ---------------- */
 
-  const load = async (companyId: number, departmentId: number): Promise<DepartmentApprovalWorkflow> => {
-    await delay()
-    return clone(saved.value[key(companyId, departmentId)] ?? emptyWorkflow(companyId, departmentId))
+  const loadSummary = async (companyId: number) => {
+    try {
+      const response = await $api<ApiResponse<Record<number, number>>>('/admin/settings/approval-workflows', {
+        method: 'GET',
+        query: { company_id: companyId },
+      })
+      counts.value = response.data ?? {}
+    } catch {
+      counts.value = {}
+    }
   }
 
-  const save = async (workflow: DepartmentApprovalWorkflow): Promise<DepartmentApprovalWorkflow> => {
-    await delay()
-    const stored = { ...clone(workflow), updated_at: new Date().toISOString() }
-    saved.value = { ...saved.value, [key(workflow.company_id, workflow.department_id)]: stored }
-    return clone(stored)
+  const load = async (_companyId: number, departmentId: number): Promise<DepartmentApprovalWorkflow> =>
+    (await $api<ApiResponse<DepartmentApprovalWorkflow>>(`/admin/settings/approval-workflows/${departmentId}`, {
+      method: 'GET',
+    })).data
+
+  const save = async (workflow: DepartmentApprovalWorkflow): Promise<{ data: DepartmentApprovalWorkflow, message: string }> => {
+    const response = await $api<ApiResponse<DepartmentApprovalWorkflow>>(
+      `/admin/settings/approval-workflows/${workflow.department_id}`,
+      {
+        method: 'PUT',
+        body: {
+          flows: workflow.flows.map(f => ({
+            type: f.type,
+            requires_approval: f.requires_approval,
+            hr_final: f.hr_final,
+            levels: f.levels.map(l => ({
+              department_id: l.department_id,
+              position_ids: l.position_ids,
+              rule: l.rule,
+            })),
+          })),
+        },
+      },
+    )
+
+    counts.value = {
+      ...counts.value,
+      [workflow.department_id]: response.data.flows.filter(isFlowConfigured).length,
+    }
+
+    return { data: response.data, message: response.message ?? 'Approval workflow saved.' }
   }
 
   /** Number of request types configured per department (for the department list). */
-  const configuredCount = (companyId: number, departmentId: number) =>
-    saved.value[key(companyId, departmentId)]?.flows.filter(isFlowConfigured).length ?? 0
+  const configuredCount = (_companyId: number, departmentId: number) => counts.value[departmentId] ?? 0
 
-  return { loadCompanies, loadDepartments, loadPositions, load, save, configuredCount }
+  return { loadCompanies, loadDepartments, loadPositions, loadSummary, load, save, configuredCount }
 }

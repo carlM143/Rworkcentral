@@ -1,11 +1,3 @@
-/**
- * Settings › Approval Workflow (UI mock-up).
- *
- * Company → Department → who approves each request type, by position.
- * Companies, departments and positions are real (read-only); the workflows
- * themselves are kept in memory until a backend exists.
- */
-
 export type ApprovalRequestType =
   | 'leave'
   | 'overtime'
@@ -15,7 +7,6 @@ export type ApprovalRequestType =
   | 'time_correction'
   | 'rest_day_switch'
 
-/** "any" = one person holding any of the positions approves; "all" = every one must. */
 export type ApprovalRule = 'any' | 'all'
 
 export interface ApprovalRequestTypeMeta {

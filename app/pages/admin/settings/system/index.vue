@@ -36,10 +36,6 @@ const { success, error: toastError } = useToast()
 
 const TIMEZONES = [
   { value: 'Asia/Manila', label: 'Asia/Manila (UTC+8, Philippines)' },
-  { value: 'Asia/Singapore', label: 'Asia/Singapore (UTC+8)' },
-  { value: 'Asia/Hong_Kong', label: 'Asia/Hong_Kong (UTC+8)' },
-  { value: 'Asia/Tokyo', label: 'Asia/Tokyo (UTC+9)' },
-  { value: 'UTC', label: 'UTC (UTC+0)' },
 ]
 
 // =====================================================
@@ -58,6 +54,9 @@ onMounted(async () => {
     const response = await api.load()
     form.value = response.data
     snapshot.value = JSON.stringify(response.data)
+  } catch (err) {
+    snapshot.value = JSON.stringify(form.value)
+    toastError('Unable to load system settings', apiError(err, 'Showing the defaults. Please try again.'))
   } finally {
     loading.value = false
   }
@@ -116,11 +115,17 @@ const save = async () => {
     form.value = response.data
     snapshot.value = JSON.stringify(response.data)
     success('Settings saved', response.message)
-  } catch {
-    toastError('Unable to save', 'Please try again.')
+  } catch (err) {
+    toastError('Unable to save', apiError(err, 'Please try again.'))
   } finally {
     saving.value = false
   }
+}
+
+const apiError = (err: unknown, fallback: string) => {
+  const e = err as { data?: { message?: string, errors?: Record<string, string[]> } }
+  const first = e?.data?.errors ? Object.values(e.data.errors)[0]?.[0] : undefined
+  return first ?? e?.data?.message ?? fallback
 }
 
 const discard = () => {
@@ -233,10 +238,10 @@ const links = [
 
             <div class="field">
               <label for="sy-tz">Time zone</label>
-              <select id="sy-tz" v-model="form.general.timezone">
+              <select id="sy-tz" v-model="form.general.timezone" disabled>
                 <option v-for="tz in TIMEZONES" :key="tz.value" :value="tz.value">{{ tz.label }}</option>
               </select>
-              <small>Used for time logs, cutoffs and trip times. Change with care.</small>
+              <small>Fixed: time logs, cutoffs, payroll and trip times all use Philippine time.</small>
             </div>
 
             <div class="field">
@@ -337,7 +342,8 @@ const links = [
                 id="sy-2fa"
                 v-model="form.security.two_factor_for_admins"
                 label="Two-factor sign-in for administrators"
-                description="Administrators enter a one-time code in addition to their password."
+                description="Coming soon: administrators will enter a one-time code in addition to their password."
+                disabled
               />
             </div>
           </div>

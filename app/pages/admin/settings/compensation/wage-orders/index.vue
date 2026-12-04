@@ -82,8 +82,8 @@ const regionOptions = computed(() => meta.value?.regions ?? [])
       <AppButton variant="secondary" :icon="MapPinned" @click="router.push('/admin/settings/compensation/regional-rates')">
         Regional Rates
       </AppButton>
-      <AppButton :icon="Plus" @click="router.push('/admin/settings/compensation/wage-orders/new')">
-        Add Wage Order
+            <AppButton :icon="Plus" @click="router.push('/admin/settings/compensation/wage-adjustments?new=1')">
+        New Minimum Wage
       </AppButton>
     </PageHeader>
 
@@ -127,8 +127,8 @@ const regionOptions = computed(() => meta.value?.regions ?? [])
       <div v-if="loading && !orders.length" class="list-state">Loading wage orders...</div>
       <div v-else-if="!orders.length" class="list-state">
         <strong>No wage orders yet</strong>
-        <span>Add the current wage order of your region (Region XI – Davao Region) to start.</span>
-        <AppButton :icon="Plus" @click="router.push('/admin/settings/compensation/wage-orders/new')">Add Wage Order</AppButton>
+                <span>Wage orders appear here after you record a new minimum wage.</span>
+        <AppButton :icon="Plus" @click="router.push('/admin/settings/compensation/wage-adjustments?new=1')">New Minimum Wage</AppButton>
       </div>
 
       <div v-else class="table-wrap" :class="{ dimmed: loading }">

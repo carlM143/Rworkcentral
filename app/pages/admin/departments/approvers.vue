@@ -289,15 +289,14 @@ const save = async () => {
           <tbody>
             <tr v-if="loading">
               <td colspan="5">
-                <div class="empty-state">
-                  <div class="empty-icon"><Users :size="22" /></div>
-                  <strong>Loading department employees…</strong>
-                  <span>Fetching eligibility and current assignments.</span>
+                <div class="loading-state" role="status" aria-live="polite">
+                  <span class="loading-spinner" aria-hidden="true" />
+                  <strong>Loading department employees...</strong>
                 </div>
               </td>
             </tr>
             <tr v-else-if="!members.length">
-              <td colspan="4">
+              <td colspan="5">
                 <div class="empty-state">
                   <div class="empty-icon"><Users :size="22" /></div>
                   <strong>No employees found in {{ currentDepartmentName }}</strong>
@@ -306,7 +305,7 @@ const save = async () => {
               </td>
             </tr>
             <tr v-else-if="!filteredMembers.length">
-              <td colspan="4">
+              <td colspan="5">
                 <div class="empty-state">
                   <div class="empty-icon"><Users :size="22" /></div>
                   <strong>No matching employees</strong>
@@ -712,6 +711,38 @@ td {
   background: var(--bg-card-soft);
   border: 1px solid var(--border);
   color: var(--text-muted);
+}
+
+.loading-state {
+  display: flex;
+  min-height: 220px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.loading-state strong {
+  font-weight: 600;
+}
+
+.loading-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: approvers-spin 0.7s linear infinite;
+}
+
+@keyframes approvers-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner { animation: none; }
 }
 
 .empty-state {

@@ -24,5 +24,25 @@ export const useLeaveApprovalApi = () => {
       method: 'PATCH',
     })
 
-  return { getLeaveApprovals, approveLeaveRequest, rejectLeaveRequest, revertLeaveRequest }
+  // Department approver (Settings › Approval Workflow level)
+  const approveAsDepartment = (id: number, remarks?: string) =>
+    $api<{ success: boolean, message: string }>(`/admin/supervisor-approvals/leave/${id}/approve`, {
+      method: 'PATCH',
+      body: { remarks: remarks || null },
+    })
+
+  const rejectAsDepartment = (id: number, remarks: string) =>
+    $api<{ success: boolean, message: string }>(`/admin/supervisor-approvals/leave/${id}/reject`, {
+      method: 'PATCH',
+      body: { remarks },
+    })
+
+  return {
+    getLeaveApprovals,
+    approveLeaveRequest,
+    rejectLeaveRequest,
+    revertLeaveRequest,
+    approveAsDepartment,
+    rejectAsDepartment,
+  }
 }

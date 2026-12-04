@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { Pencil, Trash2, Building2, CheckCircle, XCircle } from 'lucide-vue-next'
+import { BriefcaseBusiness, Pencil, Trash2 } from 'lucide-vue-next'
+import BaseDataTable from '~/components/shared-table/BaseDataTable.vue'
+import TableActionMenu from '~/components/shared-table/TableActionMenu.vue'
 import type { EmploymentTypeRecord } from '~/composables/admin/employmentTypes/useEmploymentTypeApi'
 
 defineProps<{
@@ -13,211 +15,170 @@ const emit = defineEmits<{
 
 const isStatusActive = (status: string | boolean | number) =>
   status === 'active' || status === 'Active' || status === '1' || status === true || status === 1
+
+// Three-dots menu, same as the other modules
+const rowActions = [
+  { key: 'edit', label: 'Edit', icon: Pencil },
+  { key: 'delete', label: 'Delete', icon: Trash2, danger: true, dividerBefore: true },
+]
+
+const handleAction = (key: string, item: EmploymentTypeRecord) => {
+  if (key === 'edit') emit('edit', item)
+  if (key === 'delete') emit('delete', item)
+}
 </script>
 
 <template>
-  <div class="table-container card">
-    <div class="table-scroll" tabindex="0">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">Employment Type</th>
-            <th scope="col">Description</th>
-            <th scope="col">Assigned Employees</th>
-            <th scope="col">Status</th>
-            <th scope="col" class="text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-if="!employmentTypes.length">
-            <td colspan="5" class="empty-state">No employment types found. Click "Add Employment Type" to create one.</td>
-          </tr>
-          <tr v-for="item in employmentTypes" :key="item.id">
-            <td>
-              <div class="cell-primary">
-                <strong>{{ item.name }}</strong>
-              </div>
-            </td>
-            <td>
-              <span class="cell-secondary">{{ item.description || 'No description provided.' }}</span>
-            </td>
-            <td>
-              <span class="badge count-badge">{{ item.employments_count ?? 0 }} employee(s)</span>
-            </td>
-            <td>
-              <span class="badge" :class="isStatusActive(item.status) ? 'active' : 'inactive'">
-                <CheckCircle v-if="isStatusActive(item.status)" :size="12" />
-                <XCircle v-else :size="12" />
-                {{ isStatusActive(item.status) ? 'Active' : 'Inactive' }}
-              </span>
-            </td>
-            <td class="text-right">
-              <div class="row-actions">
-                <button
-                  type="button"
-                  class="action-btn edit"
-                  title="Edit employment type"
-                  @click="emit('edit', item)"
-                >
-                  <Pencil :size="12" />
-                  <span>Edit</span>
-                </button>
-                <button
-                  type="button"
-                  class="action-btn delete"
-                  title="Delete employment type"
-                  @click="emit('delete', item)"
-                >
-                  <Trash2 :size="12" />
-                  <span>Delete</span>
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
+  <BaseDataTable
+    class="employment-type-directory"
+    title="Employment Types"
+    description="Employee classifications, categories and appointment statuses."
+    :has-rows="employmentTypes.length > 0"
+    min-width="820px"
+    empty-title="No employment types found"
+    empty-description="Click &quot;Add Employment Type&quot; to create one."
+  >
+    <template #headers>
+      <th>Employment Type</th>
+      <th>Description</th>
+      <th>Assigned Employees</th>
+      <th>Status</th>
+      <th class="action-column">Actions</th>
+    </template>
+
+    <template #rows>
+      <tr
+        v-for="item in employmentTypes"
+        :key="item.id"
+      >
+        <!-- EMPLOYMENT TYPE -->
+        <td>
+          <span class="type-name">{{ item.name }}</span>
+        </td>
+
+        <!-- DESCRIPTION -->
+        <td>
+          <p class="description">
+            {{ item.description || 'No description provided' }}
+          </p>
+        </td>
+
+        <!-- ASSIGNED EMPLOYEES -->
+        <td>
+          <span class="count-badge">
+            {{ item.employments_count ?? 0 }}
+            {{ (item.employments_count ?? 0) === 1 ? 'employee' : 'employees' }}
+          </span>
+        </td>
+
+        <!-- STATUS -->
+        <td>
+          <span
+            class="status-badge"
+            :class="isStatusActive(item.status) ? 'active' : 'inactive'"
+          >
+            <span class="status-dot" />
+            {{ isStatusActive(item.status) ? 'Active' : 'Inactive' }}
+          </span>
+        </td>
+
+        <!-- ACTIONS -->
+        <td class="action-column">
+          <TableActionMenu
+            :items="rowActions"
+            :label="`Actions for ${item.name}`"
+            @select="handleAction($event, item)"
+          />
+        </td>
+      </tr>
+    </template>
+
+    <template #empty>
+      <div class="type-empty">
+        <BriefcaseBusiness :size="34" />
+        <strong>No employment types found</strong>
+        <span>Click "Add Employment Type" to create one.</span>
+      </div>
+    </template>
+  </BaseDataTable>
 </template>
 
 <style scoped>
-.card {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-card);
-  box-shadow: var(--shadow);
-  overflow: hidden;
-}
-
-.table-scroll {
-  overflow-x: auto;
-}
-
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
+.type-name {
+  color: var(--text-primary);
   font-size: 11px;
+  font-weight: 650;
 }
 
-th, td {
-  padding: 13px 16px;
-  border-top: 1px solid var(--border-soft);
-  color: var(--text-secondary);
-  vertical-align: middle;
-}
-
-thead th {
-  background: var(--bg-card-soft);
-  color: var(--text-primary);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-tbody tr:first-child td {
-  border-top: 0;
-}
-
-tbody tr:hover {
-  background: var(--bg-card-soft);
-}
-
-.empty-state {
-  text-align: center;
-  padding: 36px;
+.description {
+  margin: 0;
+  max-width: 360px;
   color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
 }
 
-.cell-primary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-primary);
-}
-
-.cell-icon {
-  color: var(--primary);
-  flex-shrink: 0;
-}
-
-.cell-secondary {
-  color: var(--text-muted);
-}
-
-.badge {
+.count-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font-size: 10px;
-  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 9px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
-.badge.active {
+/* STATUS: same pill as Positions, Departments and Employee Lifecycle */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.status-badge.active {
   background: var(--green-soft);
   color: var(--green);
 }
 
-.badge.inactive {
-  background: var(--bg-card-soft);
-  color: var(--text-muted);
+.status-badge.inactive {
+  background: var(--red-soft, rgba(239, 68, 68, 0.12));
+  color: var(--red, #ef4444);
 }
 
-.count-badge {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-
-.text-right {
+/* ACTIONS */
+.action-column {
+  width: 1%;
   text-align: right;
-}
-
-.row-actions {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--bg-card);
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 10px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
   white-space: nowrap;
 }
 
-.action-btn.edit {
-  border-color: var(--primary);
-  background: var(--primary-soft);
-  color: var(--primary);
+.type-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 36px 16px;
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
-.action-btn.edit:hover {
-  background: var(--primary);
-  color: #fff;
-}
-
-.action-btn.delete {
-  border-color: rgba(239, 68, 68, 0.35);
-  background: rgba(239, 68, 68, 0.08);
-  color: #ef4444;
-}
-
-.action-btn.delete:hover {
-  background: #ef4444;
-  border-color: #ef4444;
-  color: #fff;
+.type-empty strong {
+  color: var(--text-primary);
+  font-size: 13px;
 }
 </style>
