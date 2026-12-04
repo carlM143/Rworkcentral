@@ -5,8 +5,8 @@ import { CheckCircle2, History, MapPinned, PlusCircle } from 'lucide-vue-next'
  * The Compensation flow, shown at the top of its pages so HR always knows
  * where they are and what comes next:
  *
- *   1 Regional Rates     locations, their region and the current minimum
- *   2 New Minimum Wage   record a new minimum and choose whose salary changes
+ *   1 Regional Rates     set the minimum per region (New Minimum Wage modal)
+ *   2 Adjust Salaries    employees below that minimum get a salary adjustment
  *   3 Wage Adjustments   approve, then apply the salary changes
  *   History              Wage Order History (read only)
  */
@@ -15,8 +15,8 @@ const props = defineProps<{
 }>()
 
 const STEPS = [
-  { key: 'rates', no: '1', title: 'Regional Rates', text: 'Locations and the current minimum per region', to: '/admin/settings/compensation/regional-rates', icon: MapPinned },
-  { key: 'new', no: '2', title: 'New Minimum Wage', text: 'Record a new minimum and pick the employees', to: '/admin/settings/compensation/wage-adjustments/new', icon: PlusCircle },
+  { key: 'rates', no: '1', title: 'Regional Rates', text: 'Set the minimum per region and its locations', to: '/admin/settings/compensation/regional-rates', icon: MapPinned },
+  { key: 'new', no: '2', title: 'Adjust Salaries', text: 'Pick the employees below the minimum', to: '/admin/settings/compensation/wage-adjustments/new', icon: PlusCircle },
   { key: 'adjustments', no: '3', title: 'Wage Adjustments', text: 'Approve, then apply the new salaries', to: '/admin/settings/compensation/wage-adjustments', icon: CheckCircle2 },
 ] as const
 </script>
@@ -34,9 +34,9 @@ const STEPS = [
         </NuxtLink>
       </li>
     </ol>
-    <!-- <NuxtLink to="/admin/settings/compensation/wage-orders" class="history" :class="{ on: props.current === 'history' }">
+    <NuxtLink to="/admin/settings/compensation/wage-orders" class="history" :class="{ on: props.current === 'history' }">
       <History :size="14" /> Wage Order History
-    </NuxtLink> -->
+    </NuxtLink>
   </nav>
 </template>
 

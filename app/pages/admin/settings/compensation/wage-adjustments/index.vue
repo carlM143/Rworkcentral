@@ -28,8 +28,8 @@ import CompensationFlow from '~/components/admin/compensation/CompensationFlow.v
 /**
  * Compensation › Wage Adjustments, one group per wage order (region).
  * Each group can be approved, rejected or applied at once; open a group to
- * act on one employee. "+ New Minimum Wage" (its own page) records a new
- * regional minimum and creates the adjustments.
+ * act on one employee. "Adjust Salaries" (its own page) creates salary
+ * adjustments for employees below a region's minimum (set in Regional Rates).
  * Next to the list: the current minimum wage of every region and classification.
  */
 definePageMeta({ layout: 'admin' })
@@ -224,7 +224,7 @@ const statusLabel: Record<WageAdjustmentStatus, string> = { pending: 'Pending', 
       title="Wage Adjustments"
       description="Salary increases from minimum wage orders, grouped by region. Approve them, then apply them on or after the effective date so payroll uses the new salary."
     >
-      <AppButton :icon="Plus" @click="openWizard">New Minimum Wage</AppButton>
+      <AppButton :icon="Plus" @click="openWizard">Adjust Salaries</AppButton>
     </PageHeader>
 
     <CompensationFlow current="adjustments" />
@@ -280,8 +280,8 @@ const statusLabel: Record<WageAdjustmentStatus, string> = { pending: 'Pending', 
       <div class="state">
         <MapPin :size="26" />
         <strong>{{ filters.status === 'pending' ? 'No pending wage adjustments' : 'Nothing here' }}</strong>
-        <span>When a region gets a new minimum wage, click <b>New Minimum Wage</b> to adjust the salaries of its employees.</span>
-        <AppButton :icon="Plus" @click="openWizard">New Minimum Wage</AppButton>
+        <span>After setting a new minimum in <b>Regional Rates</b>, click <b>Adjust Salaries</b> to raise the employees below it.</span>
+        <AppButton :icon="Plus" @click="openWizard">Adjust Salaries</AppButton>
       </div>
 
       <!-- Current minimum wage per region and classification -->

@@ -84,7 +84,7 @@ const actionError = ref('')
 const ACTIONS: Record<Action, { title: string, message: string, label: string, danger: boolean }> = {
   publish: {
     title: 'Publish this wage order?',
-    message: 'The new minimum applies from the effective date and appears in Regional Rates. To adjust salaries, use New Minimum Wage in Wage Adjustments.',
+    message: 'The new minimum applies from the effective date and appears in Regional Rates. To adjust salaries, use Adjust Salaries in Wage Adjustments.',
     label: 'Publish',
     danger: false,
   },

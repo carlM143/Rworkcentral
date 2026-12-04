@@ -85,7 +85,7 @@ const regionOptions = computed(() => meta.value?.regions ?? [])
   <section class="wage-page">
     <PageHeader
       title="Wage Order History"
-      description="A record of every minimum wage saved with New Minimum Wage: the new rates, effective date and the employees it was applied to. Nothing is changed here."
+      description="A record of every minimum wage set in Regional Rates: the new rates, effective date and the employees it was applied to. Nothing is changed here."
     >
     </PageHeader>
 
