@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronRight, MapPin, X } from 'lucide-vue-next'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronRight, MapPin } from 'lucide-vue-next'
 import {
   peso,
   useWageOrders,
@@ -11,12 +11,12 @@ import {
 } from '~/composables/admin/compensation/useWageOrders'
 
 /**
- * "+ New Minimum Wage": the only way to record a new regional minimum wage.
- * It replaces Wage Orders → Add → Publish → Apply.
+ * "+ New Minimum Wage" (page: /admin/settings/compensation/wage-adjustments/new):
+ * the only way to record a new regional minimum wage.
  *
- *   1. Region & rate  pick the region; its current minimum is already filled in.
- *                     Type either the increase (e.g. +₱20) or the new daily
- *                     minimum; the other is computed.
+ *   1. Region & rate  pick the region, then ONE wage classification (radio);
+ *                     its current minimum is already filled in. Type either
+ *                     the increase or the new daily minimum.
  *   2. Employees      who is affected: below minimum (required) and above (optional)
  *   3. Confirm        publishes the wage order and creates the wage adjustments
  *
@@ -25,9 +25,22 @@ import {
  */
 const emit = defineEmits<{ close: [], done: [message: string] }>()
 
+/** Opened from Regional Rates › Update / Set minimum: start with this region and classification. */
+const props = defineProps<{ initialRegion?: string, initialClassification?: string }>()
+
+/** Step shown in the address bar (?step=), so each step is its own page. */
+const stepModel = defineModel<number>('step', { default: 1 })
+
 const api = useWageOrders()
 
 const step = ref<1 | 2 | 3>(1)
+watch(step, v => { stepModel.value = v })
+// Browser Back / Forward between steps
+watch(stepModel, (v) => {
+  if (v === step.value) return
+  if (v < step.value) void goBackTo(v as 1 | 2)
+  else stepModel.value = step.value // forward only with the buttons
+})
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -40,8 +53,16 @@ onMounted(async () => {
     const [m, r] = await Promise.all([api.meta(), api.regionalRates()])
     meta.value = m.data
     regional.value = r.data
-    // Only one region with employees: choose it right away.
-    if (regions.value.length === 1) pickRegion(regions.value[0]!)
+    const start = regions.value.find(r => r.code === props.initialRegion)
+    if (start) {
+      pickRegion(start)
+      if (props.initialClassification && start.classifications.some(c => c.key === props.initialClassification)) {
+        classKey.value = props.initialClassification
+      }
+    } else if (regions.value.length === 1) {
+      // Only one region with employees: choose it right away.
+      pickRegion(regions.value[0]!)
+    }
   } catch (err) {
     error.value = wageApiError(err, 'Unable to load regions.').message
   } finally {
@@ -58,7 +79,8 @@ interface RegionOption {
   name: string
   employees: number
   locations: string[]
-  classifications: { key: string, name: string, current: number | null }[]
+  /** listed = has a minimum in this region (Regional Rates) or a location uses it */
+  classifications: { key: string, name: string, current: number | null, employees: number, listed: boolean }[]
 }
 
 const regions = computed<RegionOption[]>(() => {
@@ -76,16 +98,21 @@ const regions = computed<RegionOption[]>(() => {
     }
     entry.employees += loc.employees
     entry.locations.push(loc.name)
-    const cls = loc.wage_classification ?? 'non_agriculture'
-    if (!entry.classifications.some(c => c.key === cls)) {
-      const rate = regional.value.rates.find(r => r.region_code === loc.region_code && r.classification === cls)
-      entry.classifications.push({
-        key: cls,
-        name: loc.classification_name ?? rate?.classification_name ?? cls,
-        current: rate?.current?.daily_rate ?? null,
-      })
-    }
     map.set(loc.region_code, entry)
+  }
+
+  // Every wage classification (Compensation › wage order classifications),
+  // with the region's current minimum and how many employees it covers.
+  const all = meta.value?.classifications ?? []
+  for (const entry of map.values()) {
+    entry.classifications = all.map(c => {
+      const rate = regional.value!.rates.find(r => r.region_code === entry.code && r.classification === c.key)
+      const employees = regional.value!.locations
+        .filter(l => l.active && l.region_code === entry.code && (l.wage_classification ?? 'non_agriculture') === c.key)
+        .reduce((sum, l) => sum + l.employees, 0)
+      const hasRate = !!(rate?.current || rate?.next)
+      return { key: c.key, name: c.name, current: rate?.current?.daily_rate ?? null, employees, listed: hasRate || employees > 0 }
+    })
   }
 
   return [...map.values()].sort((a, b) => b.employees - a.employees)
@@ -108,6 +135,14 @@ const form = reactive({
 
 const round2 = (v: number) => Math.round(v * 100) / 100
 
+/** The one classification this wage order changes (radio). */
+const classKey = ref<string | null>(null)
+
+/** Classifications of the region in Regional Rates; the others only after "Add classification". */
+const showOtherClasses = ref(false)
+const listedClasses = computed(() => (region.value?.classifications ?? []).filter(c => c.listed || c.key === classKey.value))
+const otherClasses = computed(() => (region.value?.classifications ?? []).filter(c => !c.listed && c.key !== classKey.value))
+
 const pickRegion = (r: RegionOption) => {
   if (region.value?.code === r.code) return
   region.value = r
@@ -115,9 +150,23 @@ const pickRegion = (r: RegionOption) => {
   form.increases = Object.fromEntries(r.classifications.map(c => [c.key, '']))
   form.order_no = ''
   error.value = ''
+  showOtherClasses.value = false
+  // Start with the region's classification that covers the most employees
+  const listed = r.classifications.filter(c => c.listed)
+  classKey.value = [...(listed.length ? listed : r.classifications)].sort((a, b) => b.employees - a.employees)[0]?.key ?? null
 }
 
-const rateRows = computed(() => region.value?.classifications ?? [])
+const pickClass = (key: string) => {
+  classKey.value = key
+  error.value = ''
+}
+
+const addClass = (key: string) => {
+  pickClass(key)
+  showOtherClasses.value = false
+}
+
+const rateRows = computed(() => (region.value?.classifications ?? []).filter(c => c.key === classKey.value))
 
 /** Typed the increase: new minimum = current + increase. */
 const onIncrease = (key: string, current: number | null, raw: string) => {
@@ -142,7 +191,7 @@ const rateProblem = (c: { key: string, current: number | null }) => {
 
 const rateErrors = computed(() => rateRows.value.filter(c => rateProblem(c)).map(c => c.key))
 
-const canContinue = computed(() => !!region.value && !rateErrors.value.length && !!form.effective_date)
+const canContinue = computed(() => !!region.value && !!classKey.value && !rateErrors.value.length && !!form.effective_date)
 
 const defaultOrderNo = computed(() =>
   region.value ? `${region.value.code}-${form.effective_date.replace(/-/g, '')}` : '',
@@ -159,6 +208,13 @@ const createDraftAndList = async () => {
   }
   if (rateErrors.value.length) {
     error.value = 'Check the new daily minimum of every classification.'
+    return
+  }
+  // No current minimum: the box is the WHOLE daily minimum, not the increase
+  const tiny = rateRows.value.find(c => c.current === null && Number(form.rates[c.key]) < 200)
+  if (tiny && !window.confirm(
+    `₱${Number(form.rates[tiny.key]).toFixed(2)} will be the whole daily minimum for ${tiny.name}, not the increase. Continue?`,
+  )) {
     return
   }
   busy.value = true
@@ -210,7 +266,7 @@ const saveDraft = (orderNo: string) => {
   return api.store({
       region_code: region.value.code,
       order_no: orderNo,
-      title: `Minimum wage increase — ${region.value.name}`,
+      title: `Minimum wage increase — ${region.value.name} (${rateRows.value[0]?.name ?? ''})`,
       effective_date: form.effective_date,
       issued_date: null,
       published_date: null,
@@ -340,27 +396,29 @@ const close = async () => {
   emit('close')
 }
 
-const back = async () => {
-  if (step.value === 2 && draftId.value) {
+const back = async () => goBackTo((step.value - 1) as 1 | 2)
+
+const goBackTo = async (target: 1 | 2) => {
+  if (target === 1 && draftId.value) {
     await api.destroy(draftId.value).catch(() => undefined)
     draftId.value = null
   }
-  step.value = (step.value - 1) as 1 | 2
+  step.value = target
 }
 
 const STEPS = ['Region & new rate', 'Employees', 'Confirm']
+const selectedClass = computed(() => rateRows.value[0] ?? null)
 const date = (v: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${v}T00:00:00`))
 </script>
 
 <template>
-  <div class="backdrop" @click.self="close">
-    <section class="wizard" role="dialog" aria-modal="true" aria-labelledby="nmw-title">
+  <div class="page-wrap">
+    <section class="wizard" aria-labelledby="nmw-title">
       <header class="head">
         <div>
-          <h2 id="nmw-title">New Minimum Wage</h2>
-          <p>Record a new regional minimum and adjust the salaries of affected employees in one go.</p>
+          <h2 id="nmw-title">{{ STEPS[step - 1] }}</h2>
+          <p>Step {{ step }} of {{ STEPS.length }} · record a new regional minimum and adjust the salaries of affected employees.</p>
         </div>
-        <button type="button" class="icon-btn" aria-label="Close" @click="close"><X :size="18" /></button>
       </header>
 
       <ol class="steps" aria-label="Steps">
@@ -405,7 +463,51 @@ const date = (v: string) => new Intl.DateTimeFormat('en-US', { month: 'short', d
 
             <template v-if="region">
               <div>
-                <p class="step-label"><span>2</span> How much is the increase?</p>
+                <p class="step-label"><span>2</span> Which wage classification?</p>
+                <div class="class-list" role="radiogroup" aria-label="Wage classification">
+                  <label
+                    v-for="c in listedClasses"
+                    :key="c.key"
+                    class="class-option"
+                    :class="{ on: classKey === c.key }"
+                  >
+                    <input
+                      type="radio"
+                      name="wage-classification"
+                      :value="c.key"
+                      :checked="classKey === c.key"
+                      @change="pickClass(c.key)"
+                    >
+                    <span class="class-text">
+                      <strong>{{ c.name }}</strong>
+                      <small>
+                        Current: {{ c.current ? `${peso(c.current)}/day` : 'none yet' }}
+                        · {{ c.employees ? `${c.employees} employee(s)` : 'no employees' }}
+                      </small>
+                    </span>
+                  </label>
+                </div>
+
+                <p v-if="!listedClasses.length" class="hint">This region has no minimum yet. Choose its classification below.</p>
+
+                <div v-if="otherClasses.length" class="add-class">
+                  <template v-if="showOtherClasses || !listedClasses.length">
+                    <small>New classification for this region:</small>
+                    <div class="add-class-list">
+                      <button v-for="c in otherClasses" :key="c.key" type="button" class="add-chip" @click="addClass(c.key)">
+                        + {{ c.name }}
+                      </button>
+                    </div>
+                    <button v-if="listedClasses.length" type="button" class="link-btn" @click="showOtherClasses = false">Cancel</button>
+                  </template>
+                </div>
+              </div>
+
+              <div v-if="selectedClass">
+                <p class="step-label"><span>3</span> How much is the increase for {{ selectedClass.name }}?</p>
+                <p v-if="!selectedClass.employees" class="hint">
+                  No work location in this region uses {{ selectedClass.name }}. The new minimum is recorded, but no salary is adjusted.
+                </p>
                 <div class="rate-cards">
                   <div v-for="c in rateRows" :key="c.key" class="rate-card" :class="{ bad: form.rates[c.key] !== '' && rateProblem(c) }">
                     <div class="rate-head">
@@ -475,7 +577,7 @@ const date = (v: string) => new Intl.DateTimeFormat('en-US', { month: 'short', d
               </div>
 
               <div>
-                <p class="step-label"><span>3</span> When does it take effect?</p>
+                <p class="step-label"><span>4</span> When does it take effect?</p>
                 <div class="grid2">
                   <div>
                     <label for="nmw-date">Effective date</label>
@@ -606,8 +708,24 @@ const date = (v: string) => new Intl.DateTimeFormat('en-US', { month: 'short', d
 </template>
 
 <style scoped>
-.backdrop { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: 16px; background: rgba(5, 15, 30, 0.6); }
-.wizard { display: flex; width: 100%; max-width: 820px; max-height: 92vh; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-card); }
+.page-wrap { width: 100%; }
+.wizard { display: flex; width: 100%; flex-direction: column; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-card); }
+.wizard .body { overflow: visible; }
+.foot { position: sticky; bottom: 0; border-radius: 0 0 14px 14px; background: var(--bg-card); }
+.class-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.class-option { display: flex; align-items: center; gap: 10px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-card-soft); cursor: pointer; text-transform: none; letter-spacing: normal; }
+.class-option input { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--primary); }
+.class-option.on { border-color: var(--primary); background: var(--primary-soft); }
+.class-text { display: grid; gap: 2px; min-width: 0; }
+.class-text strong { color: var(--text-primary); font-size: 13px; }
+.class-text small { color: var(--text-muted); font-size: 12px; }
+.add-class { display: grid; gap: 8px; margin-top: 10px; }
+.add-class small { color: var(--text-muted); font-size: 12px; }
+.add-class .link-btn { width: fit-content; margin: 0; }
+.add-class-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.add-chip { height: 32px; padding: 0 12px; border: 1px dashed var(--border); border-radius: 999px; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.add-chip:hover, .add-chip:focus-visible { border-color: var(--primary); color: var(--primary); outline: none; }
+.hint { margin: 0 0 10px; padding: 9px 12px; border-radius: 9px; background: var(--bg-card-soft); color: var(--text-secondary); font-size: 12px; }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 22px 12px; }
 .head h2 { margin: 0; font-size: 19px; }
 .head p { margin: 4px 0 0; color: var(--text-secondary); font-size: 12px; }

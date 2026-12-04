@@ -5,7 +5,7 @@ defineProps<{
 }>()
 </script>
 
-<template>
+<!-- <template>
   <div class="page-header">
     <div>
       <h1>
@@ -21,7 +21,7 @@ defineProps<{
       <slot />
     </div>
   </div>
-</template>
+</template> -->
 
 <style scoped>
 .page-header {

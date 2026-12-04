@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import { ArrowLeft, Landmark, Save } from 'lucide-vue-next'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { MapPinPlus, Plus, Save, TrendingUp } from 'lucide-vue-next'
+import CompensationFlow from '~/components/admin/compensation/CompensationFlow.vue'
 import {
   peso,
   useWageOrders,
@@ -10,9 +11,20 @@ import {
   type WageMeta,
 } from '~/composables/admin/compensation/useWageOrders'
 
+/**
+ * Compensation › Regional Rates (step 1 of the flow):
+ *   - the minimum wage in force per region and classification, each with
+ *     "Update minimum" (opens New Minimum Wage for that region/classification)
+ *   - region + classification pairs used by a location but with no minimum
+ *     yet, with "Set minimum"
+ *   - work locations: which region and classification each one follows
+ */
 definePageMeta({
   layout: 'admin',
 })
+
+const NEW_PAGE = '/admin/settings/compensation/wage-adjustments/new'
+const LOCATIONS_PAGE = '/admin/settings/locations'
 
 const router = useRouter()
 const api = useWageOrders()
@@ -49,6 +61,49 @@ const load = async () => {
 
 onMounted(load)
 
+/** Region + classification rows: those with a minimum, then those used by a location without one. */
+const rateRows = computed(() => {
+  if (!data.value) return []
+  const employeesOf = (region: string, cls: string) => data.value!.locations
+    .filter(l => l.active && l.region_code === region && (l.wage_classification ?? 'non_agriculture') === cls)
+    .reduce((sum, l) => sum + l.employees, 0)
+
+  const rows = data.value.rates.map(r => ({
+    key: `${r.region_code}-${r.classification}`,
+    region_code: r.region_code,
+    region_name: r.region_name,
+    classification: r.classification,
+    classification_name: r.classification_name,
+    current: r.current,
+    next: r.next,
+    employees: employeesOf(r.region_code, r.classification),
+  }))
+
+  for (const l of data.value.locations) {
+    if (!l.active || !l.region_code) continue
+    const cls = l.wage_classification ?? 'non_agriculture'
+    const key = `${l.region_code}-${cls}`
+    if (rows.some(r => r.key === key)) continue
+    rows.push({
+      key,
+      region_code: l.region_code,
+      region_name: l.region_name ?? l.region_code,
+      classification: cls,
+      classification_name: l.classification_name ?? cls,
+      current: null,
+      next: null,
+      employees: employeesOf(l.region_code, cls),
+    })
+  }
+
+  return rows.sort((a, b) => b.employees - a.employees || a.region_code.localeCompare(b.region_code))
+})
+
+const missing = computed(() => rateRows.value.filter(r => !r.current && !r.next && r.employees > 0))
+
+const newMinimum = (region?: string, classification?: string) =>
+  router.push({ path: NEW_PAGE, query: region ? { region, classification } : {} })
+
 const changed = (l: RegionalRates['locations'][number]) =>
   edits[l.id] && (edits[l.id]!.region_code !== l.region_code || edits[l.id]!.wage_classification !== l.wage_classification)
 
@@ -70,16 +125,20 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
 
 <template>
   <section class="rates-page">
-    <button type="button" class="back-link" @click="router.push('/admin/settings/compensation/wage-orders')">
-      <ArrowLeft :size="14" /> Back to Wage Orders
-    </button>
-
     <PageHeader
       title="Regional Rates"
-      :description="data ? `Minimum daily wage in force as of ${wageDate(data.as_of)}, from published wage orders.` : 'Minimum daily wage per region and classification.'"
+      :description="data ? `The minimum daily wage per region, as of ${wageDate(data.as_of)}, and the region each work location follows.` : 'Minimum daily wage per region and classification.'"
     >
-      <AppButton variant="secondary" :icon="Landmark" @click="router.push('/admin/settings/compensation/wage-orders')">Wage Orders</AppButton>
+      <AppButton variant="secondary" :icon="MapPinPlus" @click="router.push(LOCATIONS_PAGE)">Add Location</AppButton>
+      <AppButton :icon="Plus" @click="newMinimum()">New Minimum Wage</AppButton>
     </PageHeader>
+
+    <CompensationFlow current="rates" />
+
+    <p v-if="missing.length" class="notice" role="status">
+      <strong>{{ missing.length }} region / classification {{ missing.length === 1 ? 'has' : 'have' }} employees but no minimum yet.</strong>
+      Use <b>Set minimum</b> below so payroll and Wage Compliance can check their salaries.
+    </p>
 
     <div v-if="loading && !data" class="state">Loading regional rates...</div>
     <div v-else-if="loadError" class="state">
@@ -92,12 +151,12 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
       <!-- CURRENT RATES -->
       <section class="panel">
         <header class="panel-header">
-          <h2>Current Minimum Wage</h2>
-          <p>From published wage orders only.</p>
+          <h2>Minimum Wage per Region</h2>
+          <p>In force today. To change one, click <b>Update minimum</b>: you then choose whose salaries it adjusts.</p>
         </header>
 
-        <div v-if="!data.rates.length" class="empty">
-          No published wage orders yet. Add and publish your region’s wage order to see the rates here.
+        <div v-if="!rateRows.length" class="empty">
+          No region yet. Add a work location and set its region below, then set its minimum.
         </div>
 
         <div v-else class="table-wrap">
@@ -110,13 +169,19 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
                 <th scope="col">Since</th>
                 <th scope="col">Wage order</th>
                 <th scope="col">Upcoming</th>
+                <th scope="col">Employees</th>
+                <th scope="col"><span class="sr-only">Action</span></th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="r in data.rates" :key="`${r.region_code}-${r.classification}`">
+              <tr v-for="r in rateRows" :key="r.key" :class="{ missing: !r.current && !r.next }">
                 <td><strong>{{ r.region_code }}</strong><small>{{ r.region_name }}</small></td>
                 <td>{{ r.classification_name }}</td>
-                <td><strong class="good">{{ r.current ? peso(r.current.daily_rate) : 'Not yet effective' }}</strong></td>
+                <td>
+                  <strong v-if="r.current" class="good">{{ peso(r.current.daily_rate) }}</strong>
+                  <span v-else-if="r.next" class="muted">Not yet effective</span>
+                  <span v-else class="warn-text">No minimum yet</span>
+                </td>
                 <td>{{ wageDate(r.current?.effective_date) }}</td>
                 <td>
                   <button v-if="r.current" type="button" class="link" @click="router.push(`/admin/settings/compensation/wage-orders/${r.current.wage_order_id}`)">
@@ -131,6 +196,17 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
                   </template>
                   <span v-else class="muted">None scheduled</span>
                 </td>
+                <td>{{ r.employees }}</td>
+                <td class="action">
+                  <AppButton
+                    size="sm"
+                    :variant="r.current || r.next ? 'secondary' : 'primary'"
+                    :icon="r.current || r.next ? TrendingUp : Plus"
+                    @click="newMinimum(r.region_code, r.classification)"
+                  >
+                    {{ r.current || r.next ? 'Update minimum' : 'Set minimum' }}
+                  </AppButton>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -141,10 +217,13 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
       <section class="panel">
         <header class="panel-header">
           <h2>Work Locations</h2>
-          <p>Which region and classification each location follows. Employees use the minimum of their work location.</p>
+          <p>Which region and classification each location follows. Employees use the minimum of their work location. A new location? Click <b>Add Location</b>, then set its region here.</p>
         </header>
 
-        <div v-if="!data.locations.length" class="empty">No work locations yet. Add them in Company Settings.</div>
+        <div v-if="!data.locations.length" class="empty">
+          No work locations yet.
+          <AppButton size="sm" :icon="MapPinPlus" @click="router.push(LOCATIONS_PAGE)">Add Location</AppButton>
+        </div>
 
         <div v-else class="table-wrap">
           <table class="table">
@@ -195,7 +274,7 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
 </template>
 
 <style scoped>
-.rates-page { width: 100%; max-width: 1500px; margin: 0 auto; display: grid; gap: 14px; }
+.rates-page { width: 100%; max-width: 1660px; margin: 0 auto; display: grid; gap: 14px; }
 .back-link { display: inline-flex; width: fit-content; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--primary); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .back-link:focus-visible, .link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
@@ -223,4 +302,10 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
 .table select:focus-visible { border-color: var(--primary); outline: none; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.notice { margin: 0; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--orange, #f59e0b) 45%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--orange, #f59e0b) 9%, var(--bg-card)); color: var(--text-secondary); font-size: 13px; }
+.notice strong { color: var(--text-primary); }
+.warn-text { color: var(--orange, #f59e0b); font-weight: 700; }
+tr.missing td { background: color-mix(in srgb, var(--orange, #f59e0b) 5%, transparent); }
+td.action { text-align: right; white-space: nowrap; }
 </style>

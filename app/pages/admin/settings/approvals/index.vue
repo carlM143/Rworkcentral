@@ -367,10 +367,7 @@ const discard = async () => {
       <!-- STEP 3: APPROVERS -->
       <section class="panel editor">
         <div v-if="!departmentId" class="empty">Select a department.</div>
-                <div v-else-if="loadingWorkflow" class="empty">Loading…</div>
-        <div v-else-if="!workflow" class="empty">
-          Unable to load this department’s workflow. Check the message above, then select the department again.
-        </div>
+        <div v-else-if="loadingWorkflow || !workflow" class="empty">Loading…</div>
 
         <template v-else>
           <header class="panel-header">
@@ -504,7 +501,8 @@ const discard = async () => {
             <li><strong>Rejection:</strong> a rejection at any level rejects the request.</li>
             <li><strong>HR final approval:</strong> after the levels, HR approves in the Approval Center as usual.</li>
             <li><strong>Approver access:</strong> approvers need View and Approve (or Edit) for that request type in Roles &amp; Permissions.</li>
-            <li><strong>Not set up:</strong> departments without a saved workflow use Departments › Request Approvers.</li>
+            <li><strong>Not set up:</strong> requests of departments without a saved workflow go straight to HR.</li>
+            <li><strong>Notifications:</strong> each level is notified when it is their turn; HR is notified after the last level.</li>
           </ul>
         </section>
       </aside>

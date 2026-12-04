@@ -517,9 +517,7 @@ const handleBack = () => {
 <style scoped>
 .rates-page {
   width: 100%;
-
   max-width: 1660px;
-
   margin:
     0 auto;
 }

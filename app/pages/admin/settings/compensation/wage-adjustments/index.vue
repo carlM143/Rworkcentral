@@ -12,23 +12,25 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-vue-next'
-import NewMinimumWageWizard from '~/components/admin/compensation/NewMinimumWageWizard.vue'
 import {
   peso,
   useWageOrders,
   wageApiError,
   wageDate,
+  type RegionalRates,
   type WageAdjustment,
   type WageAdjustmentStatus,
   type WageAdjustmentsResponse,
   type WageOrderSummary,
 } from '~/composables/admin/compensation/useWageOrders'
+import CompensationFlow from '~/components/admin/compensation/CompensationFlow.vue'
 
 /**
  * Compensation › Wage Adjustments, one group per wage order (region).
  * Each group can be approved, rejected or applied at once; open a group to
- * act on one employee. "+ New Minimum Wage" records a new regional minimum
- * and creates the adjustments in one wizard.
+ * act on one employee. "+ New Minimum Wage" (its own page) records a new
+ * regional minimum and creates the adjustments.
+ * Next to the list: the current minimum wage of every region and classification.
  */
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Wage Adjustments | RWorkCentral' })
@@ -52,16 +54,44 @@ const orders = ref<WageOrderSummary[]>([])
 const loading = ref(true)
 const busy = ref<string | null>(null)
 const open = reactive(new Set<number>())
-const showWizard = ref(false)
+const NEW_PAGE = '/admin/settings/compensation/wage-adjustments/new'
+const openWizard = () => router.push(NEW_PAGE)
 
-// Opened from Wage Order History (?new=1)
+// Old links (?new=1) open the New Minimum Wage page
 const route = useRoute()
-onMounted(() => {
-  if (route.query.new) {
-    showWizard.value = true
-    router.replace({ query: { ...route.query, new: undefined } })
+if (route.query.new) void router.replace(NEW_PAGE)
+
+// =====================================================
+// CURRENT MINIMUM WAGE (Regional Rates)
+// =====================================================
+
+const regional = ref<RegionalRates | null>(null)
+
+const currentRates = computed(() =>
+  (regional.value?.rates ?? [])
+    .filter(r => r.current)
+    .map(r => ({
+      key: `${r.region_code}-${r.classification}`,
+      region: r.region_name,
+      classification: r.classification_name,
+      rate: r.current!.daily_rate,
+      orderNo: r.current!.order_no,
+      effective: r.current!.effective_date,
+      next: r.next,
+      employees: (regional.value?.locations ?? [])
+        .filter(l => l.active && l.region_code === r.region_code && (l.wage_classification ?? 'non_agriculture') === r.classification)
+        .reduce((sum, l) => sum + l.employees, 0),
+    }))
+    .sort((a, b) => b.employees - a.employees || a.region.localeCompare(b.region)),
+)
+
+const loadRegional = async () => {
+  try {
+    regional.value = (await api.regionalRates()).data
+  } catch {
+    regional.value = null
   }
-})
+}
 
 const load = async () => {
   loading.value = true
@@ -83,7 +113,10 @@ const load = async () => {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadRegional()
+})
 
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(() => filters.search, () => {
@@ -183,15 +216,6 @@ const remove = async (row: WageAdjustment) => {
 
 const statusLabel: Record<WageAdjustmentStatus, string> = { pending: 'Pending', approved: 'Approved', applied: 'Applied', rejected: 'Rejected' }
 
-const onWizardDone = async (message: string) => {
-  showWizard.value = false
-  success('New minimum wage saved', message)
-  orders.value = []
-  filters.status = 'pending'
-  await load()
-  const newest = groups.value[0]
-  if (newest) open.add(newest.orderId)
-}
 </script>
 
 <template>
@@ -200,9 +224,10 @@ const onWizardDone = async (message: string) => {
       title="Wage Adjustments"
       description="Salary increases from minimum wage orders, grouped by region. Approve them, then apply them on or after the effective date so payroll uses the new salary."
     >
-      <AppButton variant="secondary" :icon="Landmark" @click="router.push('/admin/settings/compensation/wage-orders')">Wage Orders</AppButton>
-      <AppButton :icon="Plus" @click="showWizard = true">New Minimum Wage</AppButton>
+      <AppButton :icon="Plus" @click="openWizard">New Minimum Wage</AppButton>
     </PageHeader>
+
+    <CompensationFlow current="adjustments" />
 
     <!-- STATS -->
     <div class="stats">
@@ -251,11 +276,37 @@ const onWizardDone = async (message: string) => {
 
     <!-- GROUPS -->
     <div v-if="loading && !result" class="state">Loading wage adjustments...</div>
-    <div v-else-if="!groups.length" class="state">
-      <MapPin :size="26" />
-      <strong>{{ filters.status === 'pending' ? 'No pending wage adjustments' : 'Nothing here' }}</strong>
-      <span>When a region gets a new minimum wage, click <b>New Minimum Wage</b> to adjust the salaries of its employees.</span>
-      <AppButton :icon="Plus" @click="showWizard = true">New Minimum Wage</AppButton>
+    <div v-else-if="!groups.length" class="empty-split">
+      <div class="state">
+        <MapPin :size="26" />
+        <strong>{{ filters.status === 'pending' ? 'No pending wage adjustments' : 'Nothing here' }}</strong>
+        <span>When a region gets a new minimum wage, click <b>New Minimum Wage</b> to adjust the salaries of its employees.</span>
+        <AppButton :icon="Plus" @click="openWizard">New Minimum Wage</AppButton>
+      </div>
+
+      <!-- Current minimum wage per region and classification -->
+      <aside class="current-box" aria-labelledby="current-title">
+        <header>
+          <h3 id="current-title">Current minimum wage</h3>
+          <p>In force today, from published wage orders.</p>
+        </header>
+        <p v-if="!regional" class="muted-line">Loading...</p>
+        <p v-else-if="!currentRates.length" class="muted-line">No minimum wage recorded yet.</p>
+        <ul v-else>
+          <li v-for="r in currentRates" :key="r.key">
+            <div>
+              <strong>{{ r.region }}</strong>
+              <small>{{ r.classification }} · {{ r.orderNo }} · since {{ wageDate(r.effective) }}</small>
+              <small v-if="r.next" class="next">Next: {{ peso(r.next.daily_rate) }} on {{ wageDate(r.next.effective_date) }}</small>
+            </div>
+            <span class="rate">
+              <b>{{ peso(r.rate) }}</b><small>/day</small>
+              <em>{{ r.employees }} employee(s)</em>
+            </span>
+          </li>
+        </ul>
+        <NuxtLink to="/admin/settings/compensation/regional-rates" class="current-link">Open Regional Rates →</NuxtLink>
+      </aside>
     </div>
 
     <section v-for="g in groups" v-else :key="g.orderId" class="group" :class="{ dim: loading }">
@@ -328,12 +379,11 @@ const onWizardDone = async (message: string) => {
       </div>
     </section>
 
-    <NewMinimumWageWizard v-if="showWizard" @close="showWizard = false" @done="onWizardDone" />
   </section>
 </template>
 
 <style scoped>
-.wa-page { display: grid; gap: 14px; width: 100%; max-width: 1500px; margin: 0 auto; }
+.wa-page { display: grid; gap: 14px; width: 100%; max-width: 1660px; margin: 0 auto; }
 
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .stat { display: flex; align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
@@ -405,4 +455,24 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--primary); 
 
 @media (max-width: 1000px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { .expand svg { transition: none; } }
+
+/* Empty state + current minimum wage */
+.empty-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); gap: 14px; align-items: stretch; }
+.empty-split > .state { margin: 0; }
+.current-box { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); }
+.current-box h3 { margin: 0; color: var(--text-primary); font-size: 15px; }
+.current-box header p { margin: 3px 0 0; color: var(--text-muted); font-size: 12px; }
+.current-box ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.current-box li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--bg-card-soft); }
+.current-box li > div { display: grid; gap: 2px; min-width: 0; }
+.current-box li strong { color: var(--text-primary); font-size: 13px; }
+.current-box li small { color: var(--text-muted); font-size: 11px; }
+.current-box li .next { color: var(--orange, #f59e0b); }
+.current-box .rate { display: grid; justify-items: end; flex-shrink: 0; }
+.current-box .rate b { color: var(--green); font-size: 16px; }
+.current-box .rate small { color: var(--text-muted); font-size: 11px; }
+.current-box .rate em { color: var(--text-muted); font-size: 11px; font-style: normal; }
+.muted-line { margin: 0; color: var(--text-muted); font-size: 12px; }
+.current-link { margin-top: auto; color: var(--primary); font-size: 12px; font-weight: 600; text-decoration: none; }
+@media (max-width: 900px) { .empty-split { grid-template-columns: 1fr; } }
 </style>
