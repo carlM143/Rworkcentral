@@ -84,7 +84,7 @@ const actionError = ref('')
 const ACTIONS: Record<Action, { title: string, message: string, label: string, danger: boolean }> = {
   publish: {
     title: 'Publish this wage order?',
-    message: 'The new minimum applies from the effective date and appears in Regional Rates. After publishing, apply it to employees.',
+    message: 'The new minimum applies from the effective date and appears in Regional Rates. To adjust salaries, use New Minimum Wage in Wage Adjustments.',
     label: 'Publish',
     danger: false,
   },
@@ -178,11 +178,11 @@ const removeDocument = async () => {
     <template v-else>
       <PageHeader :title="order.order_no" :description="order.title">
         <template v-if="!editing">
-          <AppButton v-if="order.status !== 'cancelled'" variant="secondary" :icon="Pencil" @click="editing = true">Edit</AppButton>
+          <AppButton v-if="order.status === 'draft'" variant="secondary" :icon="Pencil" @click="editing = true">Edit</AppButton>
           <AppButton v-if="order.status === 'draft'" variant="secondary" :icon="Trash2" @click="confirm = 'delete'">Delete</AppButton>
           <AppButton v-if="order.status === 'published'" variant="secondary" :icon="Ban" @click="confirm = 'cancel'">Cancel Order</AppButton>
           <AppButton v-if="order.status === 'draft'" :icon="Send" @click="confirm = 'publish'">Publish</AppButton>
-          <AppButton v-if="order.status === 'published'" :icon="Users" @click="router.push(`${LIST}/${id}/apply`)">Apply to Employees</AppButton>
+          <AppButton v-if="order.status === 'published'" :icon="Users" @click="router.push('/admin/settings/compensation/wage-adjustments')">View Wage Adjustments</AppButton>
         </template>
       </PageHeader>
 
@@ -209,14 +209,15 @@ const removeDocument = async () => {
         </section>
 
         <p v-if="order.status === 'draft'" class="notice">
-          This wage order is a <strong>draft</strong>. Publish it to use its rates and to apply it to employees.
+          This wage order is a <strong>draft</strong>. Check its rates against the official wage order, then publish it to use them in Regional Rates.
         </p>
         <p v-else-if="order.status === 'published'" class="notice info">
           <template v-if="order.adjustments_created">
             Applied to <strong>{{ order.adjustments_created }}</strong> employee{{ order.adjustments_created === 1 ? '' : 's' }} so far.
           </template>
-          <template v-else>Not applied to any employee yet.</template>
-          <button type="button" class="inline-link" @click="router.push(`${LIST}/${id}/apply`)">Apply to employees →</button>
+          <template v-else>No employee salary was adjusted with this wage order.</template>
+          Salary changes are approved and applied in
+          <button type="button" class="inline-link" @click="router.push('/admin/settings/compensation/wage-adjustments')">Wage Adjustments →</button>
         </p>
 
         <div class="grid">

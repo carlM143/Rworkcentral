@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * Old "Add Wage Order" page. A new minimum wage is now recorded only with
- * "+ New Minimum Wage" in Wage Adjustments, so this link opens it there.
+ * Old "Add Wage Order" link: a new minimum wage is recorded only with
+ * New Minimum Wage in Wage Adjustments.
  */
 definePageMeta({
   layout: 'admin',
   middleware: [
-    () => navigateTo('/admin/settings/compensation/wage-adjustments?new=1', { replace: true }),
+    () => navigateTo('/admin/settings/compensation/wage-adjustments/new', { replace: true }),
   ],
 })
 </script>

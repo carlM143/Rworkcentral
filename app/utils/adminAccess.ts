@@ -92,8 +92,8 @@ export const ADMIN_MENU: AdminMenuItem[] = [
     label: 'Compensation', key: 'compensation', icon: Scale,
     children: [
       { label: 'Wage Adjustments', to: '/admin/settings/compensation/wage-adjustments', access: a('compensation', 'wage_adjustments.view') },
-      { label: 'Wage Order History', to: '/admin/settings/compensation/wage-orders', access: a('compensation', 'wage_orders.view') },
       { label: 'Regional Rates', to: '/admin/settings/compensation/regional-rates', access: a('compensation', 'regional_rates.view') },
+      { label: 'Wage Order History', to: '/admin/settings/compensation/wage-orders', access: a('compensation', 'wage_orders.view') },
     ],
   },
   {
@@ -144,7 +144,6 @@ export const ADMIN_MENU: AdminMenuItem[] = [
       { label: 'Departments', to: '/admin/departments', access: a('departments', 'departments.view') },
       { label: 'Positions', to: '/admin/positions', access: a('departments', 'positions.view') },
       { label: 'Employment Types', to: '/admin/employment-types', access: a('departments', 'employment_types.view') },
-      { label: 'Request Approvers', to: '/admin/departments/approvers', access: a('departments', 'request_approvers.view') },
     ],
   },
   {
@@ -207,7 +206,6 @@ export const SYSTEM_MENU: AdminMenuItem[] = [
 
 /** Pages outside the sidebar that also need a privilege. */
 const EXTRA_PAGES: { to: string, access: Access }[] = [
-  { to: '/admin/approvals/for-my-approval', access: a('approvals', 'first_level.view') },
   { to: '/admin/settings/locations', access: a('settings', 'company.view') },
   { to: '/admin/settings/company', access: a('settings', 'company.view') },
   { to: '/admin/settings/qr-generation', access: a('settings', 'qr.view') },
@@ -233,7 +231,7 @@ const ALL_PAGES: { to: string, access: Access }[] = [
 
 /**
  * First page (menu order) the user can open: the landing page for roles
- * without the Dashboard, e.g. a Supervisor lands on "For My Approval".
+ * without the Dashboard, e.g. a Supervisor lands on Leave Approvals.
  */
 export const firstAllowedPath = (canAny: (module: string, names: string[]) => boolean): string | null => {
   for (const item of [...ADMIN_MENU, ...SYSTEM_MENU]) {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { CalendarClock, ChevronDown, FileText, Landmark, MapPinned, Plus, Scale, Search } from 'lucide-vue-next'
+import { CalendarClock, ChevronDown, FileText, Landmark, MapPinned, Scale, Search, Wallet } from 'lucide-vue-next'
 import DriverStatCard from '~/components/admin/drivers/DriverStatCard.vue'
+import CompensationFlow from '~/components/admin/compensation/CompensationFlow.vue'
 import {
   WAGE_STATUS_LABELS,
   peso,
@@ -12,6 +13,12 @@ import {
   type WageOrderSummary,
 } from '~/composables/admin/compensation/useWageOrders'
 
+/**
+ * Compensation › Wage Order History: a read-only record of the minimum wage
+ * orders saved with New Minimum Wage (Wage Adjustments). Drafts (a New
+ * Minimum Wage that was not finished) are not listed. Salaries are adjusted
+ * only in Wage Adjustments.
+ */
 definePageMeta({
   layout: 'admin',
 })
@@ -37,7 +44,8 @@ const load = async () => {
   try {
     const response = await api.list({ search: search.value.trim(), region: region.value, status: status.value })
     if (id !== requestId) return
-    orders.value = response.data
+    // Unfinished New Minimum Wage drafts are hidden; seeded drafts (with a source) stay, to be checked and published
+    orders.value = response.data.filter(o => o.status !== 'draft' || !!o.source)
     stats.value = response.stats
   } catch (err) {
     if (id === requestId) loadError.value = wageApiError(err, 'Unable to load wage orders.').message
@@ -76,16 +84,12 @@ const regionOptions = computed(() => meta.value?.regions ?? [])
 <template>
   <section class="wage-page">
     <PageHeader
-      title="Wage Orders"
-      description="Regional minimum wage orders (RTWPB): new minimum per classification, effective date, and the employees it was applied to."
+      title="Wage Order History"
+      description="A record of every minimum wage saved with New Minimum Wage: the new rates, effective date and the employees it was applied to. Nothing is changed here."
     >
-      <AppButton variant="secondary" :icon="MapPinned" @click="router.push('/admin/settings/compensation/regional-rates')">
-        Regional Rates
-      </AppButton>
-            <AppButton :icon="Plus" @click="router.push('/admin/settings/compensation/wage-adjustments?new=1')">
-        New Minimum Wage
-      </AppButton>
     </PageHeader>
+
+    <CompensationFlow current="history" />
 
     <section class="stats-grid">
       <DriverStatCard label="Wage Orders" :value="stats.total" description="All recorded orders" accent="blue" :icon="Landmark" />
@@ -109,7 +113,7 @@ const regionOptions = computed(() => meta.value?.regions ?? [])
       <div class="select-wrap">
         <select v-model="status" aria-label="Status">
           <option value="">All Status</option>
-          <option v-for="(label, value) in WAGE_STATUS_LABELS" :key="value" :value="value">{{ label }}</option>
+          <option v-for="(label, value) in WAGE_STATUS_LABELS" v-show="value !== 'draft'" :key="value" :value="value">{{ label }}</option>
         </select>
         <ChevronDown :size="14" class="select-icon" />
       </div>
@@ -121,14 +125,14 @@ const regionOptions = computed(() => meta.value?.regions ?? [])
     <section class="list-card">
       <header class="list-header">
         <h2>Government Wage Orders</h2>
-        <p>Click a wage order to see its rates and apply it to employees.</p>
+        <p>Minimum wage orders saved with New Minimum Wage. Click one to see its rates and the employees it was applied to.</p>
       </header>
 
       <div v-if="loading && !orders.length" class="list-state">Loading wage orders...</div>
       <div v-else-if="!orders.length" class="list-state">
         <strong>No wage orders yet</strong>
-                <span>Wage orders appear here after you record a new minimum wage.</span>
-        <AppButton :icon="Plus" @click="router.push('/admin/settings/compensation/wage-adjustments?new=1')">New Minimum Wage</AppButton>
+        <span>They appear here after you save a New Minimum Wage in Wage Adjustments.</span>
+        <AppButton :icon="Wallet" @click="router.push('/admin/settings/compensation/wage-adjustments')">Go to Wage Adjustments</AppButton>
       </div>
 
       <div v-else class="table-wrap" :class="{ dimmed: loading }">
