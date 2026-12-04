@@ -1,4 +1,4 @@
-import { getObaApprovalApiError, useObaApprovalApi } from '~/composables/admin/approvals/UseObaApprovalApi'
+import { getObaApprovalApiError, useObaApprovalApi } from '~/composables/admin/approvals/useObaApprovalApi'
 import type { ObaRequestRecord, ObaRequestStatus, ObaSummary } from '~/types/oba-request/obaRequest'
 
 const PER_PAGE = 15
@@ -99,7 +99,8 @@ export const useObaApprovals = () => {
     try {
       const res = await call()
       if (!res.success) throw new Error(res.message || fallback)
-      void loadRequests()
+      // The details page has no list loaded, so only refresh when one is shown.
+      if (requests.value.length) void loadRequests()
       return res
     } catch (cause: unknown) {
       actionError.value = getObaApprovalApiError(cause, fallback)
@@ -109,8 +110,9 @@ export const useObaApprovals = () => {
     }
   }
 
-  const approveRequest = (id: number) => {
-    const target = requests.value.find(item => item.id === id)
+  // `record` lets the details page act on a request that is not in the loaded list page.
+  const approveRequest = (id: number, record?: ObaRequestRecord | null) => {
+    const target = record ?? requests.value.find(item => item.id === id)
     if (isPendingDepartmentApprover(target)) {
       return runAction(id, async () => {
         const res = await $api<{ success: boolean, message?: string }>(`/admin/oba-requests/${id}/department-approve`, { method: 'PATCH', body: { remarks: '' } })
@@ -126,8 +128,8 @@ export const useObaApprovals = () => {
     return runAction(id, () => api.approve(id), 'Unable to approve this OBA request.')
   }
 
-  const rejectRequest = (id: number, reason: string) => {
-    const target = requests.value.find(item => item.id === id)
+  const rejectRequest = (id: number, reason: string, record?: ObaRequestRecord | null) => {
+    const target = record ?? requests.value.find(item => item.id === id)
     if (isPendingDepartmentApprover(target)) {
       return runAction(id, async () => {
         const res = await $api<{ success: boolean, message?: string }>(`/admin/oba-requests/${id}/department-reject`, { method: 'PATCH', body: { remarks: reason.trim() } })

@@ -3,7 +3,6 @@ import { RefreshCw } from 'lucide-vue-next'
 import ObaApprovalStats from '~/components/admin/approvals/oba/ObaApprovalStats.vue'
 import ObaApprovalFilters from '~/components/admin/approvals/oba/ObaApprovalFilters.vue'
 import ObaApprovalTable from '~/components/admin/approvals/oba/ObaApprovalTable.vue'
-import ObaRequestDetailsDialog from '~/components/admin/approvals/oba/ObaRequestDetailsDialog.vue'
 import BaseTableFooter from '~/components/shared-table/BaseTableFooter.vue'
 import { useObaApprovals } from '~/composables/admin/approvals/useObaApprovals'
 import type { ObaRequestRecord } from '~/types/oba-request/obaRequest'
@@ -15,33 +14,21 @@ const {
   requests, summary, search, statusFilter, dateFrom, dateTo,
   currentPage, totalPages, total, showingFrom, showingTo,
   loading, loadError, loadRequests, resetFilters,
-  actingId, actionError, approveRequest, rejectRequest, isPendingDepartmentApprover,
+  actingId, actionError, approveRequest, isPendingDepartmentApprover,
 } = useObaApprovals()
 
-const { success } = useToast()
+const { success, error: showError } = useToast()
 
-const { error: showError } = useToast()
-
-const selected = ref<ObaRequestRecord | null>(null)
-const startWithReject = ref(false)
+// Details are a separate page: /admin/approvals/oba-request/show?id=123
+const DETAILS_PAGE = '/admin/approvals/oba-request/show'
 
 const handleReview = (request: ObaRequestRecord) => {
-  actionError.value = ''
-  startWithReject.value = false
-  selected.value = request
+  void navigateTo({ path: DETAILS_PAGE, query: { id: String(request.id) } })
 }
 
-// Table "Reject" action: open the details dialog on the reason form.
+// Table "Reject" action: open the details page on the reason form.
 const handleRejectFromTable = (request: ObaRequestRecord) => {
-  actionError.value = ''
-  startWithReject.value = true
-  selected.value = request
-}
-
-const closeDetails = () => {
-  actionError.value = ''
-  startWithReject.value = false
-  selected.value = null
+  void navigateTo({ path: DETAILS_PAGE, query: { id: String(request.id), action: 'reject' } })
 }
 
 /* Table "Approve" action: confirm with the shared ConfirmationModal. */
@@ -61,27 +48,6 @@ const confirmApproveFromTable = async () => {
   approveTarget.value = null
   if (res) success('OBA Request Approved', res.message || 'OBA request approved successfully.')
   else showError('Unable to Approve', actionError.value)
-}
-
-// Keep the dialog open and show the new status (and rejection reason).
-const handleApprove = async (id: number) => {
-  const res = await approveRequest(id)
-  if (!res) return
-  selected.value = res.data
-  success('OBA Request Approved', res.message || 'OBA request approved successfully.')
-}
-
-const handleReject = async (id: number, reason: string) => {
-  const res = await rejectRequest(id, reason)
-  if (!res) return
-  selected.value = res.data
-  success('OBA Request Rejected', res.message || 'OBA request rejected.')
-}
-
-const refreshSelected = async () => {
-  const id = selected.value?.id
-  await loadRequests()
-  if (id) selected.value = requests.value.find(item => item.id === id) ?? null
 }
 
 onMounted(() => { void loadRequests() })
@@ -145,17 +111,6 @@ onMounted(() => { void loadRequests() })
       :loading="!!actingId"
       @confirm="confirmApproveFromTable"
       @cancel="approveTarget = null"
-    />
-
-    <ObaRequestDetailsDialog
-      :request="selected"
-      :busy="!!selected && actingId === selected.id"
-      :error="actionError"
-      :start-with-reject="startWithReject"
-      @close="closeDetails"
-      @approve="handleApprove"
-      @reject="handleReject"
-      @overridden="refreshSelected"
     />
   </section>
 </template>

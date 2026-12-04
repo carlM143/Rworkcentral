@@ -107,13 +107,11 @@ const quickActions = [
   { label: 'Request Overtime', type: 'Overtime', icon: TimerReset, color: 'orange' },
   { label: 'Request Undertime', type: 'Undertime', icon: Clock3, color: 'purple' },
 ]
-// Requests are filed and edited on their own pages:
-//   Leave → /employee/leave/create|edit, Overtime/Undertime → popup on their index page
+// Requests are filed and edited on their own pages: /employee/<module>/create and /edit?id=
 const REQUEST_PAGES: Record<string, string> = { Overtime: '/employee/overtime', Undertime: '/employee/undertime' }
 
 const openRequest = (type = 'Vacation Leave') => {
-  const page = REQUEST_PAGES[type]
-  void router.push(page ? { path: page, query: { new: '1' } } : '/employee/leave/create')
+  void router.push(`${REQUEST_PAGES[type] ?? '/employee/leave'}/create`)
 }
 
 const editRequest = (request: EmployeeRequest) => {
@@ -121,7 +119,7 @@ const editRequest = (request: EmployeeRequest) => {
   viewDialog.value?.close()
   const page = REQUEST_PAGES[employeeRequestCategory(request.type) ?? '']
   void router.push(page
-    ? { path: page, query: { edit: String(request.rawId ?? '') } }
+    ? { path: `${page}/edit`, query: { id: String(request.rawId ?? '') } }
     : { path: '/employee/leave/edit', query: { id: String(request.rawId ?? request.id) } })
 }
 

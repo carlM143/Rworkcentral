@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import { Clock, Clock3, Paperclip, Plus, Search, X } from 'lucide-vue-next'
+import { Clock3, Paperclip, Plus, Search, X } from 'lucide-vue-next'
 import UndertimeTable from '~/components/employee/undertime/UndertimeTable.vue'
 import ConfirmationModal from '~/components/ui/ConfirmationModal.vue'
 import DepartmentApprovalProgress from '~/components/admin/approvals/DepartmentApprovalProgress.vue'
 import { employeeRequestError } from '~/composables/employee/leave/useLeave'
 import { useUndertime } from '~/composables/employee/undertime/useUndertime'
-import type { EmployeeRequest } from '~/composables/employee/useEmployeePortal'
 import type { UndertimeRequestRecord } from '~/types/employee/undertime/undertime'
-import { requestClock, undertimeDuration } from '~/utils/employeeRequestTime'
+import { requestClock } from '~/utils/employeeRequestTime'
 
 definePageMeta({ layout: false, middleware: 'employee' })
 useHead({ title: 'Undertime Requests | Employee Portal — RWorkCentral' })
 
 const route = useRoute()
 const api = useUndertime()
-const { profile } = useEmployeePortal()
 const { success, error: showError } = useToast()
 
 /* =========================================================
@@ -59,12 +57,6 @@ const stats = computed(() => [
    HELPERS
 ========================================================= */
 
-const pad = (value: number) => String(value).padStart(2, '0')
-const today = () => {
-  const now = new Date()
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-}
-
 const formatDate = (value?: string | null) => {
   if (!value) return '—'
   const date = new Date(`${value.slice(0, 10)}T12:00:00`)
@@ -87,104 +79,14 @@ const badgeClass = (value: string) => {
 }
 
 /* =========================================================
-   CREATE / EDIT POPUP
-   Undertime must fall inside the employee's shift for that day.
+   CREATE / EDIT — separate pages
 ========================================================= */
 
-const formOpen = ref(false)
-const editing = ref<UndertimeRequestRecord | null>(null)
-const saving = ref(false)
-const formError = ref('')
-const imageLoading = ref(false)
-const image = ref<EmployeeRequest['image']>()
-const formKey = ref(0)
-
-const form = reactive({ date: '', leaveAt: '', endTime: '', reason: '' })
-
-const shift = computed(() => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return null
-  const day = new Date(`${form.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' })
-  return profile.value.workDays.find(item => item.day === day && item.start) ?? null
-})
-
-const minutes = computed(() =>
-  shift.value ? undertimeDuration(shift.value.start, shift.value.end, form.leaveAt, form.endTime) : null,
-)
-
-// Picking another date resets the end time to that day's shift end
-watch(() => form.date, () => {
-  if (formOpen.value && !editing.value) form.endTime = shift.value?.end || ''
-})
-
-const openCreate = () => {
-  editing.value = null
-  Object.assign(form, { date: today(), leaveAt: '', endTime: '', reason: '' })
-  form.endTime = shift.value?.end || ''
-  image.value = undefined
-  formError.value = ''
-  formKey.value++
-  formOpen.value = true
-}
+const CREATE_PAGE = '/employee/undertime/create'
 
 const openEdit = (request: UndertimeRequestRecord) => {
   detail.value = null
-  editing.value = request
-  Object.assign(form, {
-    date: request.start.slice(0, 10),
-    leaveAt: request.timing.requestedTimeOut || request.timing.startTime,
-    endTime: request.timing.scheduledTimeOut || request.timing.endTime,
-    reason: request.reason,
-  })
-  image.value = request.image ? { ...request.image } : undefined
-  formError.value = ''
-  formKey.value++
-  formOpen.value = true
-}
-
-const closeForm = () => {
-  if (!saving.value) formOpen.value = false
-}
-
-const save = async () => {
-  if (saving.value || imageLoading.value) return
-  if (!form.date) { formError.value = 'Choose the undertime date.'; return }
-  if (!shift.value) { formError.value = 'No working shift is assigned on this day. Select a working day or contact HR.'; return }
-  if (minutes.value === null) {
-    formError.value = `Enter a start and end time within your shift (${requestClock(shift.value.start)} – ${requestClock(shift.value.end)}).`
-    return
-  }
-  if (!form.reason.trim()) { formError.value = 'Please provide a reason for your request.'; return }
-
-  // Only a newly picked image is sent; removing the current one sends remove_image
-  const newImage = image.value?.dataUrl?.startsWith('data:') ? image.value.dataUrl : undefined
-  const removeImage = Boolean(editing.value?.image && !image.value)
-  const payload = {
-    undertime_date: form.date,
-    requested_time: form.leaveAt,
-    scheduled_time: form.endTime,
-    requested_minutes: minutes.value,
-    reason: form.reason.trim(),
-    image: removeImage ? null : newImage,
-    remove_image: removeImage,
-  }
-
-  saving.value = true
-  formError.value = ''
-  try {
-    const res = editing.value
-      ? await api.update(editing.value.raw_id, payload)
-      : await api.create(payload)
-    success(
-      editing.value ? 'Undertime Request Updated' : 'Undertime Request Submitted',
-      res.message || (editing.value ? 'Your undertime request was updated.' : 'Your undertime request was sent to HR.'),
-    )
-    formOpen.value = false
-    await load()
-  } catch (cause) {
-    formError.value = employeeRequestError(cause, editing.value ? 'Unable to update the request.' : 'Unable to submit the request.')
-  } finally {
-    saving.value = false
-  }
+  void navigateTo({ path: '/employee/undertime/edit', query: { id: String(request.raw_id) } })
 }
 
 /* =========================================================
@@ -217,9 +119,12 @@ const confirmCancel = async () => {
 }
 
 onMounted(async () => {
+  // Old dashboard links: ?new=1 goes to the create page; ?edit=<id> opens that pending request for editing
+  if (route.query.new === '1') {
+    await navigateTo(CREATE_PAGE, { replace: true })
+    return
+  }
   await load()
-  // Dashboard links: ?new=1 opens the form; ?edit=<id> opens that pending request for editing
-  if (route.query.new === '1') openCreate()
   const editId = Number(route.query.edit)
   const toEdit = editId ? requests.value.find(request => request.raw_id === editId) : null
   if (toEdit?.status.toLowerCase() === 'pending') openEdit(toEdit)
@@ -234,9 +139,9 @@ onMounted(async () => {
         <h1>Undertime Requests</h1>
         <p>Request to leave before your shift ends and track its approval status.</p>
       </div>
-      <button type="button" class="primary-button" @click="openCreate">
+      <NuxtLink :to="CREATE_PAGE" class="primary-button">
         <Plus :size="17" /> New Undertime Request
-      </button>
+      </NuxtLink>
     </header>
 
     <p v-if="loadError" class="error-message" role="alert">
@@ -277,44 +182,6 @@ onMounted(async () => {
     </article>
 
     <Teleport to="body">
-      <!-- Create / edit -->
-      <div v-if="formOpen" class="overlay" @click.self="closeForm">
-        <form class="dialog" role="dialog" aria-modal="true" aria-labelledby="ut-form-title" @submit.prevent="save">
-          <div class="dialog-heading">
-            <h2 id="ut-form-title"><Clock3 :size="18" /> {{ editing ? 'Edit' : 'New' }} Undertime Request</h2>
-            <button type="button" class="icon-button" aria-label="Close" :disabled="saving" @click="closeForm"><X :size="18" /></button>
-          </div>
-
-          <fieldset :disabled="saving" class="fields">
-            <label class="full"><span>Undertime Date <b>*</b></span><input v-model="form.date" type="date" required></label>
-            <p v-if="shift" class="full shift-note">
-              Scheduled shift: <strong>{{ requestClock(shift.start) }} – {{ requestClock(shift.end) }}</strong>
-            </p>
-            <p v-else class="full form-error">No working shift is assigned on this day. Select a working day or contact HR.</p>
-            <label>
-              <span>Undertime Start (leave at) <b>*</b></span>
-              <input v-model="form.leaveAt" type="time" :min="shift?.start || undefined" :max="shift?.end || undefined" required>
-            </label>
-            <label>
-              <span>Undertime End <b>*</b></span>
-              <input v-model="form.endTime" type="time" :min="form.leaveAt || shift?.start || undefined" :max="shift?.end || undefined" required>
-            </label>
-            <p class="full duration"><Clock :size="14" /> Requested duration: <strong>{{ durationText(minutes) }}</strong></p>
-            <label class="full"><span>Reason <b>*</b></span><textarea v-model="form.reason" rows="3" maxlength="1000" required placeholder="Explain why you need to leave early..." /></label>
-            <EmployeeRequestImageUpload :key="formKey" v-model="image" :required="false" class="full" @busy="imageLoading = $event" />
-          </fieldset>
-
-          <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
-
-          <div class="dialog-actions">
-            <button type="button" class="secondary" :disabled="saving" @click="closeForm">Cancel</button>
-            <button type="submit" class="primary" :disabled="saving || imageLoading || !shift">
-              {{ saving ? 'Saving…' : imageLoading ? 'Preparing Image…' : editing ? 'Update Request' : 'Submit Request' }}
-            </button>
-          </div>
-        </form>
-      </div>
-
       <!-- Details -->
       <div v-if="detail" class="overlay" @click.self="detail = null">
         <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="ut-detail-title">
@@ -368,7 +235,7 @@ onMounted(async () => {
 h1 { margin: 0 0 7px; font-size: 27px; letter-spacing: -.6px; }
 h2 { margin: 0 0 6px; font-size: 15px; }
 p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
-.primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 41px; padding: 10px 17px; border: 0; border-radius: 9px; background: linear-gradient(135deg, #1f68f2, #2878ff); color: #fff; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 41px; padding: 10px 17px; border: 0; border-radius: 9px; background: linear-gradient(135deg, #1f68f2, #2878ff); color: #fff; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; text-decoration: none; cursor: pointer; }
 .error-message { margin-bottom: 15px; padding: 12px 15px; border-radius: 9px; background: var(--red-soft, #fee2e2); color: var(--red, #b91c1c); }
 .error-message button { margin-left: 8px; padding: 3px 10px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; margin-bottom: 18px; }
@@ -390,19 +257,7 @@ p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.6; 
 .dialog-heading h2 { display: flex; flex: 1; align-items: center; gap: 8px; margin: 0; }
 .dialog-heading h2 svg { color: var(--primary); }
 .icon-button { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text-secondary); cursor: pointer; }
-.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; border: 0; }
-.fields label { display: flex; min-width: 0; flex-direction: column; gap: 7px; color: var(--text-secondary); font-size: 12px; }
-.fields b { color: var(--red, #dc2626); }
-.fields input:not([type="checkbox"]), .fields textarea { width: 100%; min-height: 42px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; outline: 0; background: var(--bg-card-soft); color: var(--text-primary); font: inherit; font-size: 13px; }
-.fields textarea { min-height: 90px; resize: vertical; }
-.fields input:focus, .fields textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
-.fields .checkbox { flex-direction: row; align-items: center; gap: 8px; color: var(--text-primary); }
 .full { grid-column: 1 / -1; }
-.duration { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-radius: 8px; background: var(--primary-soft); color: var(--text-secondary); }
-.duration strong { color: var(--primary); }
-.shift-note { padding: 10px 12px; border-radius: 8px; background: var(--bg-card-soft); }
-.shift-note strong { color: var(--text-primary); }
-.form-error { margin-top: 14px; color: var(--red, #dc2626); }
 .details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; }
 .details dt { color: var(--text-secondary); font-size: 11px; }
 .details dd { margin: 5px 0 0; font-size: 13px; font-weight: 600; }
@@ -432,7 +287,7 @@ p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.6; 
   .search-field, .filters select { width: 100%; min-width: 100%; }
   .overlay { padding: 10px; }
   .dialog { padding: 16px; }
-  .fields, .details { grid-template-columns: 1fr; }
+  .details { grid-template-columns: 1fr; }
   .dialog-actions > * { flex: 1; }
 }
 </style>

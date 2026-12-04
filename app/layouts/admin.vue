@@ -18,7 +18,6 @@ import { ADMIN_MENU, SYSTEM_MENU, type AdminMenuChild, type AdminMenuItem } from
 
 import NotificationBell from '~/components/admin/notifications/NotificationBell.vue'
 import AppConfirmHost from '~/components/shared/AppConfirmHost.vue'
-import { useCompanyApi } from '~/composables/admin/settings/useCompanyApi'
 
 const route = useRoute()
 const router = useRouter()
@@ -234,18 +233,9 @@ const goToCompanySettings = async () => {
   await router.push('/admin/settings/company')
 }
 
-// Company name from Company Settings (falls back while loading).
-const companyName = ref('RWorkCentral Inc.')
-const companyApi = useCompanyApi()
-
-const loadCompanyName = async () => {
-  try {
-    const response = await companyApi.getCurrentCompany()
-    if (response.data?.company_name) companyName.value = response.data.company_name
-  } catch {
-    // Keep the fallback name.
-  }
-}
+// Static brand name. The companies in the database are child companies of the
+// parent group, so their names are not shown in the header.
+const companyName = 'RWorkCentral'
 
 // Users allowed in both portals (e.g. Supervisor) can switch without signing
 // out. Administrators have no employee record, so they are not offered this.
@@ -295,8 +285,6 @@ onMounted(async () => {
   }
 
   applyTheme()
-
-  void loadCompanyName()
 
   document.addEventListener(
     'click',
