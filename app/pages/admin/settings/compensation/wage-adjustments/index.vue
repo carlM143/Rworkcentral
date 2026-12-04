@@ -214,7 +214,15 @@ const run = async (key: string, action: 'approve' | 'reject' | 'apply', rows: Wa
     const response = await api.bulkAdjustments(action, rows.map(r => r.id))
     const done = response.data.done.length
     const failed = response.data.failed
-    if (done) success(`${done} adjustment(s) ${action === 'apply' ? 'applied' : `${action}d`}`, action === 'apply' ? 'Salary Rates now use the new salary.' : '')
+    const extra = response.data as { applied?: number, waiting?: number }
+    if (done && action === 'approve') {
+      const parts = []
+      if (extra.applied) parts.push(`${extra.applied} applied, so Salary Rates now use the new salary.`)
+      if (extra.waiting) parts.push(`${extra.waiting} will apply on their effective date.`)
+      success(`${done} adjustment(s) approved`, parts.join(' '))
+    } else if (done) {
+      success(`${done} adjustment(s) ${action === 'apply' ? 'applied' : `${action}d`}`, action === 'apply' ? 'Salary Rates now use the new salary.' : '')
+    }
     if (failed.length) warning(`${failed.length} not ${action === 'apply' ? 'applied' : `${action}d`}`, failed.map(f => `${f.name}: ${f.reason}`).join(' · '))
     await load()
   } catch (err) {
@@ -246,7 +254,7 @@ const statusLabel: Record<WageAdjustmentStatus, string> = { pending: 'Pending', 
   <section class="wa-page">
     <PageHeader
       title="Wage Adjustments"
-      description="Salary increases from minimum wage orders, grouped by region. Approve them, then apply them on or after the effective date so payroll uses the new salary."
+      description="Salary increases from minimum wage orders, grouped by region. Approving updates Salary Rates right away when the effective date has arrived; future dates apply on that day."
     >
     </PageHeader>
 
