@@ -69,6 +69,6 @@ const onClose = () => {
 </template>
 
 <style scoped>
-.nmw-page { width: 100%; max-width: 1100px; margin: 0 auto; }
+.nmw-page { width: 100%; max-width: 1660px; margin: 0 auto; }
 .back-link { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; padding: 0; border: 0; background: transparent; color: var(--primary); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 </style>

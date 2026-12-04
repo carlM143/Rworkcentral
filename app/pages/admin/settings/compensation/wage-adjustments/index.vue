@@ -383,7 +383,7 @@ const statusLabel: Record<WageAdjustmentStatus, string> = { pending: 'Pending', 
 </template>
 
 <style scoped>
-.wa-page { display: grid; gap: 14px; width: 100%; max-width: 1500px; margin: 0 auto; }
+.wa-page { display: grid; gap: 14px; width: 100%; max-width: 1660px; margin: 0 auto; }
 
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .stat { display: flex; align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); color: inherit; font-family: inherit; text-align: left; cursor: pointer; }

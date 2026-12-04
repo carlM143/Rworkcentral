@@ -274,7 +274,7 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
 </template>
 
 <style scoped>
-.rates-page { width: 100%; max-width: 1500px; margin: 0 auto; display: grid; gap: 14px; }
+.rates-page { width: 100%; max-width: 1660px; margin: 0 auto; display: grid; gap: 14px; }
 .back-link { display: inline-flex; width: fit-content; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--primary); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .back-link:focus-visible, .link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
