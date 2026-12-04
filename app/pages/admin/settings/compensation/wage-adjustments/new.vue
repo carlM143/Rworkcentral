@@ -4,11 +4,12 @@ import NewMinimumWageWizard from '~/components/admin/compensation/NewMinimumWage
 import CompensationFlow from '~/components/admin/compensation/CompensationFlow.vue'
 
 /**
- * Compensation › Wage Adjustments › New Minimum Wage.
- * Each step is its own page: ?step=1 (region & rate), 2 (employees), 3 (confirm).
+ * Compensation › Wage Adjustments › Adjust Salaries.
+ * Uses the minimum set in Regional Rates; no minimum is entered here.
+ * Each step is its own page: ?step=1 (region & classification), 2 (employees), 3 (confirm).
  */
 definePageMeta({ layout: 'admin' })
-useHead({ title: 'New Minimum Wage | RWorkCentral' })
+useHead({ title: 'Adjust Salaries | RWorkCentral' })
 
 const route = useRoute()
 const router = useRouter()
@@ -36,7 +37,7 @@ watch(() => route.query.step, (value) => {
 })
 
 const onDone = (message: string) => {
-  toast.success('New minimum wage saved', message)
+  toast.success('Salary adjustments created', message)
   void router.replace(LIST)
 }
 
@@ -52,8 +53,8 @@ const onClose = () => {
     </button>
 
     <PageHeader
-      title="New Minimum Wage"
-      description="Record a new regional minimum wage, then choose whose salaries it adjusts. The adjustments wait for approval in Wage Adjustments."
+      title="Adjust Salaries"
+      description="Choose a region: employees earning below its minimum (set in Regional Rates) get a salary adjustment, which waits for approval in Wage Adjustments."
     />
 
     <CompensationFlow current="new" />
