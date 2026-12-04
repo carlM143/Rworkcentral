@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { MapPinPlus, Plus, Save, TrendingUp } from 'lucide-vue-next'
+import { computed, onMounted, ref } from 'vue'
+import { MapPinPlus, Pencil, Plus, TrendingUp } from 'lucide-vue-next'
 import CompensationFlow from '~/components/admin/compensation/CompensationFlow.vue'
 import RegionMinimumModal from '~/components/admin/compensation/RegionMinimumModal.vue'
 import {
@@ -33,16 +33,13 @@ const LOCATIONS_PAGE = '/admin/settings/locations'
 
 const router = useRouter()
 const api = useWageOrders()
-const { success, error: toastError } = useToast()
+const { success } = useToast()
 
 const data = ref<RegionalRates | null>(null)
 const meta = ref<WageMeta | null>(null)
 const loading = ref(true)
 const loadError = ref('')
 
-// Editable region/classification per location (id => values).
-const edits = reactive<Record<number, { region_code: string, wage_classification: string }>>({})
-const savingId = ref<number | null>(null)
 
 const load = async () => {
   loading.value = true
@@ -51,12 +48,6 @@ const load = async () => {
     const [rates, m] = await Promise.all([api.regionalRates(), meta.value ? Promise.resolve({ data: meta.value }) : api.meta()])
     data.value = rates.data
     meta.value = m.data
-    for (const l of rates.data.locations) {
-      edits[l.id] = {
-        region_code: l.region_code ?? m.data.default_region,
-        wage_classification: l.wage_classification ?? 'non_agriculture',
-      }
-    }
   } catch (err) {
     loadError.value = wageApiError(err, 'Unable to load regional rates.').message
   } finally {
@@ -126,23 +117,8 @@ const adjustSalaries = (region: string, classification: string) =>
 const regionLocations = computed(() => (data.value?.locations ?? []).filter(l => !!l.region_code))
 const unassignedCount = computed(() => (data.value?.locations ?? []).filter(l => !l.region_code).length)
 
-const changed = (l: RegionalRates['locations'][number]) =>
-  edits[l.id] && (edits[l.id]!.region_code !== l.region_code || edits[l.id]!.wage_classification !== l.wage_classification)
-
-const saveLocation = async (l: RegionalRates['locations'][number]) => {
-  const values = edits[l.id]
-  if (!values) return
-  savingId.value = l.id
-  try {
-    await api.updateLocation(l.id, values)
-    success('Location updated', `${l.name} now follows ${values.region_code}.`)
-    await load()
-  } catch (err) {
-    toastError('Unable to update location', wageApiError(err, 'Please try again.').message)
-  } finally {
-    savingId.value = null
-  }
-}
+/** Region and classification are changed in one place only: Settings › Locations › Edit. */
+const editLocation = () => router.push(LOCATIONS_PAGE)
 </script>
 
 <template>
@@ -245,15 +221,15 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
       <section class="panel">
         <header class="panel-header">
           <h2>Work Locations</h2>
-          <p>Locations that follow a region. Employees use the minimum of their work location. A location appears here once it has a region (choose it in <b>Add Location</b>, or add it in <b>New Minimum Wage</b>).</p>
+          <p>Locations that follow a region. Employees use the minimum of their work location. A location appears here once it has a region (choose it in <b>Add Location</b> or <b>Edit</b> in Settings › Locations).</p>
         </header>
 
         <p v-if="unassignedCount" class="sub-note">
-          {{ unassignedCount }} location(s) have no region yet. Open <b>New Minimum Wage</b>, choose a region, and check them under “Work locations”.
+          {{ unassignedCount }} location(s) have no region yet. Click <b>Add Location</b> to open Settings › Locations, then <b>Edit</b> them and choose their region.
         </p>
 
         <div v-if="!regionLocations.length" class="empty">
-          No work location yet. In <b>New Minimum Wage</b>, choose a region and check its work locations.
+          No work location has a region yet. Click <b>Add Location</b> and choose its region.
         </div>
 
         <div v-else class="table-wrap">
@@ -265,7 +241,7 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
                 <th scope="col">Region</th>
                 <th scope="col">Classification</th>
                 <th scope="col">Minimum now</th>
-                <th scope="col"><span class="sr-only">Save</span></th>
+                <th scope="col"><span class="sr-only">Edit</span></th>
               </tr>
             </thead>
             <tbody>
@@ -276,24 +252,17 @@ const saveLocation = async (l: RegionalRates['locations'][number]) => {
                 </td>
                 <td>{{ l.employees }}</td>
                 <td>
-                  <select v-if="edits[l.id] && meta" v-model="edits[l.id]!.region_code" :aria-label="`Region of ${l.name}`">
-                    <option v-for="r in meta.regions" :key="r.code" :value="r.code">{{ r.name }}</option>
-                  </select>
+                  <strong>{{ l.region_code }}</strong>
+                  <small>{{ l.region_name ?? l.region_code }}</small>
                 </td>
-                <td>
-                  <select v-if="edits[l.id] && meta" v-model="edits[l.id]!.wage_classification" :aria-label="`Classification of ${l.name}`">
-                    <option v-for="c in meta.classifications" :key="c.key" :value="c.key">{{ c.name }}</option>
-                  </select>
-                </td>
+                <td>{{ l.classification_name ?? l.wage_classification ?? 'Non-Agriculture' }}</td>
                 <td>
                   <strong v-if="l.minimum_daily !== null" class="good">{{ peso(l.minimum_daily) }}</strong>
                   <span v-else class="muted">No rate yet</span>
                   <small v-if="l.minimum_order_no">{{ l.minimum_order_no }}</small>
                 </td>
                 <td>
-                  <AppButton v-if="changed(l)" size="sm" :icon="Save" :disabled="savingId === l.id" @click="saveLocation(l)">
-                    {{ savingId === l.id ? 'Saving...' : 'Save' }}
-                  </AppButton>
+                  <AppButton size="sm" variant="secondary" :icon="Pencil" @click="editLocation">Edit in Locations</AppButton>
                 </td>
               </tr>
             </tbody>
