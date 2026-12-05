@@ -59,6 +59,12 @@ onMounted(async () => {
       if (props.initialClassification && start.classifications.some(c => c.key === props.initialClassification)) {
         classKey.value = props.initialClassification
       }
+      // Opened from a minimum card (Wage Adjustments): go straight to the employees
+      if (selectedClass.value?.orderId) {
+        direct.value = true
+        loading.value = false
+        await createDraftAndList()
+      }
     } else if (regions.value.length === 1) {
       // Only one region with employees: choose it right away.
       pickRegion(regions.value[0]!)
@@ -388,13 +394,21 @@ const confirm = async () => {
 
 const close = () => emit('close')
 
-const back = async () => goBackTo((step.value - 1) as 1 | 2)
+const back = async () => {
+  if (direct.value && step.value === 2) return close()
+  return goBackTo((step.value - 1) as 1 | 2)
+}
 
 const goBackTo = async (target: 1 | 2) => {
   step.value = target
 }
 
 const STEPS = ['Region & minimum', 'Employees below the minimum', 'Confirm']
+
+/** Opened from a minimum card: only the employees and confirm steps */
+const direct = ref(false)
+const shownSteps = computed(() => (direct.value ? STEPS.slice(1) : STEPS))
+const shownStep = computed(() => (direct.value ? step.value - 1 : step.value))
 const selectedClass = computed(() => rateRows.value[0] ?? null)
 const date = (v: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${v}T00:00:00`))
 </script>
@@ -405,13 +419,16 @@ const date = (v: string) => new Intl.DateTimeFormat('en-US', { month: 'short', d
       <header class="head">
         <div>
           <h2 id="nmw-title">{{ STEPS[step - 1] }}</h2>
-          <p>Step {{ step }} of {{ STEPS.length }} · record a new regional minimum and adjust the salaries of affected employees.</p>
+          <p>
+            Step {{ shownStep }} of {{ shownSteps.length }}
+            <template v-if="region && selectedClass?.current"> · {{ region.name }} · {{ selectedClass.name }} · minimum {{ peso(selectedClass.current) }}/day</template>
+          </p>
         </div>
       </header>
 
       <ol class="steps" aria-label="Steps">
-        <li v-for="(s, i) in STEPS" :key="s" :class="{ on: step === i + 1, done: step > i + 1 }">
-          <span>{{ step > i + 1 ? '✓' : i + 1 }}</span>{{ s }}
+        <li v-for="(s, i) in shownSteps" :key="s" :class="{ on: shownStep === i + 1, done: shownStep > i + 1 }">
+          <span>{{ shownStep > i + 1 ? '✓' : i + 1 }}</span>{{ s }}
         </li>
       </ol>
 

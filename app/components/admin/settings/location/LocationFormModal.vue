@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Save, X } from 'lucide-vue-next'
 import type { LocationFormData, LocationGroup } from '~/types/settings/location'
+import { useWageOrders, type WageMeta } from '~/composables/admin/compensation/useWageOrders'
 
 const props = defineProps<{
   open: boolean
@@ -19,16 +20,33 @@ const form = reactive<LocationFormData>({
   location_name: '',
   city: '',
   province: '',
+  region_code: '',
+  wage_classification: 'non_agriculture',
   status: true,
 })
+
+// Regions and wage classifications (same lists as Compensation › Regional Rates)
+const wageApi = useWageOrders()
+const meta = ref<WageMeta | null>(null)
+const loadMeta = async () => {
+  if (meta.value) return
+  try {
+    meta.value = (await wageApi.meta()).data
+  } catch {
+    meta.value = null
+  }
+}
 
 // Fill the form each time the modal opens
 watch(() => props.open, (open) => {
   if (!open) return
+  void loadMeta()
   Object.assign(form, {
     location_name: props.location?.location_name ?? '',
     city: props.location?.city ?? '',
     province: props.location?.province ?? '',
+    region_code: props.location?.region_code ?? '',
+    wage_classification: props.location?.wage_classification ?? 'non_agriculture',
     status: props.location?.status ?? true,
   })
 }, { immediate: true })
@@ -79,6 +97,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
               <span>Province</span>
               <input v-model="form.province" type="text" maxlength="255" :disabled="saving" placeholder="Optional" />
             </label>
+
+            <label>
+              <span>Region <b>*</b></span>
+              <select v-model="form.region_code" required :disabled="saving || !meta">
+                <option value="" disabled>{{ meta ? 'Select region' : 'Loading regions...' }}</option>
+                <option v-for="r in meta?.regions ?? []" :key="r.code" :value="r.code">{{ r.name }}</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Wage Classification</span>
+              <select v-model="form.wage_classification" :disabled="saving || !meta">
+                <option v-for="c in meta?.classifications ?? []" :key="c.key" :value="c.key">{{ c.name }}</option>
+              </select>
+            </label>
+
+            <p class="loc-note">The region decides the minimum wage of this location’s employees (Compensation › Regional Rates).</p>
 
             <label>
               <span>Status</span>
@@ -197,6 +232,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
 .loc-grid input:focus,
 .loc-grid select:focus {
   border-color: var(--primary);
+}
+
+.loc-note {
+  grid-column: 1 / -1;
+  margin: -4px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
 .form-error {

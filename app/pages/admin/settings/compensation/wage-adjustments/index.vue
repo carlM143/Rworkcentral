@@ -72,6 +72,9 @@ const currentRates = computed(() =>
     .filter(r => r.current)
     .map(r => ({
       key: `${r.region_code}-${r.classification}`,
+      regionCode: r.region_code,
+      classificationKey: r.classification,
+      orderId: r.current!.wage_order_id,
       region: r.region_name,
       classification: r.classification_name,
       rate: r.current!.daily_rate,
@@ -85,13 +88,34 @@ const currentRates = computed(() =>
     .sort((a, b) => b.employees - a.employees || a.region.localeCompare(b.region)),
 )
 
+/** Employees below each minimum (null while counting) — key = region-classification */
+const belowCounts = reactive<Record<string, number | null>>({})
+
+const countBelow = async () => {
+  for (const r of currentRates.value) {
+    if (!r.employees) { belowCounts[r.key] = 0; continue }
+    belowCounts[r.key] = null
+    try {
+      const list = (await api.employees(r.orderId)).data
+      belowCounts[r.key] = list.filter(e => e.status === 'below' && !e.blocked_reason).length
+    } catch {
+      delete belowCounts[r.key]
+    }
+  }
+}
+
 const loadRegional = async () => {
   try {
     regional.value = (await api.regionalRates()).data
+    void countBelow()
   } catch {
     regional.value = null
   }
 }
+
+/** Adjust Salaries for one region + classification (skips choosing them again) */
+const adjustFor = (regionCode: string, classification: string) =>
+  router.push({ path: NEW_PAGE, query: { region: regionCode, classification } })
 
 const load = async () => {
   loading.value = true
@@ -190,7 +214,15 @@ const run = async (key: string, action: 'approve' | 'reject' | 'apply', rows: Wa
     const response = await api.bulkAdjustments(action, rows.map(r => r.id))
     const done = response.data.done.length
     const failed = response.data.failed
-    if (done) success(`${done} adjustment(s) ${action === 'apply' ? 'applied' : `${action}d`}`, action === 'apply' ? 'Salary Rates now use the new salary.' : '')
+    const extra = response.data as { applied?: number, waiting?: number }
+    if (done && action === 'approve') {
+      const parts = []
+      if (extra.applied) parts.push(`${extra.applied} applied, so Salary Rates now use the new salary.`)
+      if (extra.waiting) parts.push(`${extra.waiting} will apply on their effective date.`)
+      success(`${done} adjustment(s) approved`, parts.join(' '))
+    } else if (done) {
+      success(`${done} adjustment(s) ${action === 'apply' ? 'applied' : `${action}d`}`, action === 'apply' ? 'Salary Rates now use the new salary.' : '')
+    }
     if (failed.length) warning(`${failed.length} not ${action === 'apply' ? 'applied' : `${action}d`}`, failed.map(f => `${f.name}: ${f.reason}`).join(' · '))
     await load()
   } catch (err) {
@@ -222,9 +254,8 @@ const statusLabel: Record<WageAdjustmentStatus, string> = { pending: 'Pending', 
   <section class="wa-page">
     <PageHeader
       title="Wage Adjustments"
-      description="Salary increases from minimum wage orders, grouped by region. Approve them, then apply them on or after the effective date so payroll uses the new salary."
+      description="Salary increases from minimum wage orders, grouped by region. Approving updates Salary Rates right away when the effective date has arrived; future dates apply on that day."
     >
-      <AppButton :icon="Plus" @click="openWizard">Adjust Salaries</AppButton>
     </PageHeader>
 
     <CompensationFlow current="adjustments" />
@@ -274,39 +305,14 @@ const statusLabel: Record<WageAdjustmentStatus, string> = { pending: 'Pending', 
       </label>
     </div>
 
+    <div class="wa-split">
+      <div class="wa-main">
     <!-- GROUPS -->
     <div v-if="loading && !result" class="state">Loading wage adjustments...</div>
-    <div v-else-if="!groups.length" class="empty-split">
-      <div class="state">
-        <MapPin :size="26" />
-        <strong>{{ filters.status === 'pending' ? 'No pending wage adjustments' : 'Nothing here' }}</strong>
-        <span>After setting a new minimum in <b>Regional Rates</b>, click <b>Adjust Salaries</b> to raise the employees below it.</span>
-        <AppButton :icon="Plus" @click="openWizard">Adjust Salaries</AppButton>
-      </div>
-
-      <!-- Current minimum wage per region and classification -->
-      <aside class="current-box" aria-labelledby="current-title">
-        <header>
-          <h3 id="current-title">Current minimum wage</h3>
-          <p>In force today, from published wage orders.</p>
-        </header>
-        <p v-if="!regional" class="muted-line">Loading...</p>
-        <p v-else-if="!currentRates.length" class="muted-line">No minimum wage recorded yet.</p>
-        <ul v-else>
-          <li v-for="r in currentRates" :key="r.key">
-            <div>
-              <strong>{{ r.region }}</strong>
-              <small>{{ r.classification }} · {{ r.orderNo }} · since {{ wageDate(r.effective) }}</small>
-              <small v-if="r.next" class="next">Next: {{ peso(r.next.daily_rate) }} on {{ wageDate(r.next.effective_date) }}</small>
-            </div>
-            <span class="rate">
-              <b>{{ peso(r.rate) }}</b><small>/day</small>
-              <em>{{ r.employees }} employee(s)</em>
-            </span>
-          </li>
-        </ul>
-        <NuxtLink to="/admin/settings/compensation/regional-rates" class="current-link">Open Regional Rates →</NuxtLink>
-      </aside>
+    <div v-else-if="!groups.length" class="state">
+      <MapPin :size="26" />
+      <strong>{{ filters.status === 'pending' ? 'No pending wage adjustments' : 'Nothing here' }}</strong>
+      <span>Choose a minimum on the right and click <b>Adjust salaries</b> to raise the employees below it.</span>
     </div>
 
     <section v-for="g in groups" v-else :key="g.orderId" class="group" :class="{ dim: loading }">
@@ -378,6 +384,49 @@ const statusLabel: Record<WageAdjustmentStatus, string> = { pending: 'Pending', 
         </table>
       </div>
     </section>
+
+      </div>
+
+      <!-- Current minimum wage: the starting point of Adjust Salaries -->
+      <aside class="current-box" aria-labelledby="current-title">
+        <header>
+          <h3 id="current-title">Current minimum wage</h3>
+          <p>From Regional Rates. Adjust the salaries of employees below a minimum.</p>
+        </header>
+        <p v-if="!regional" class="muted-line">Loading...</p>
+        <p v-else-if="!currentRates.length" class="muted-line">No minimum wage yet. Set one in Regional Rates.</p>
+        <ul v-else>
+          <li v-for="r in currentRates" :key="r.key">
+            <div class="cur-top">
+              <div>
+                <strong>{{ r.region }}</strong>
+                <small>{{ r.classification }} · {{ r.orderNo }} · since {{ wageDate(r.effective) }}</small>
+                <small v-if="r.next" class="next">Next: {{ peso(r.next.daily_rate) }} on {{ wageDate(r.next.effective_date) }}</small>
+              </div>
+              <span class="rate">
+                <b>{{ peso(r.rate) }}</b><small>/day</small>
+              </span>
+            </div>
+            <div class="cur-bottom">
+              <span class="count">
+                {{ r.employees }} employee(s)
+                <template v-if="belowCounts[r.key] === null"> · checking...</template>
+                <b v-else-if="belowCounts[r.key]" class="below"> · {{ belowCounts[r.key] }} below minimum</b>
+              </span>
+              <AppButton
+                v-if="belowCounts[r.key]"
+                size="sm"
+                @click="adjustFor(r.regionCode, r.classificationKey)"
+              >
+                Adjust salaries →
+              </AppButton>
+              <span v-else-if="belowCounts[r.key] === 0" class="ok">{{ r.employees ? 'All at or above minimum' : 'No employees' }}</span>
+            </div>
+          </li>
+        </ul>
+        <NuxtLink to="/admin/settings/compensation/regional-rates" class="current-link">Open Regional Rates →</NuxtLink>
+      </aside>
+    </div>
 
   </section>
 </template>
@@ -457,8 +506,17 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--primary); 
 @media (prefers-reduced-motion: reduce) { .expand svg { transition: none; } }
 
 /* Empty state + current minimum wage */
-.empty-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); gap: 14px; align-items: stretch; }
-.empty-split > .state { margin: 0; }
+.wa-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); gap: 14px; align-items: start; }
+.wa-main { display: grid; gap: 14px; min-width: 0; }
+.wa-main > .state { margin: 0; }
+.current-box { position: sticky; top: 12px; }
+.current-box li { flex-direction: column; align-items: stretch !important; }
+.cur-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cur-top > div { display: grid; gap: 2px; min-width: 0; }
+.cur-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--border-soft); }
+.cur-bottom .count { color: var(--text-muted); font-size: 12px; }
+.cur-bottom .below { color: var(--red); }
+.cur-bottom .ok { color: var(--green); font-size: 12px; font-weight: 600; }
 .current-box { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); }
 .current-box h3 { margin: 0; color: var(--text-primary); font-size: 15px; }
 .current-box header p { margin: 3px 0 0; color: var(--text-muted); font-size: 12px; }
@@ -474,5 +532,5 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--primary); 
 .current-box .rate em { color: var(--text-muted); font-size: 11px; font-style: normal; }
 .muted-line { margin: 0; color: var(--text-muted); font-size: 12px; }
 .current-link { margin-top: auto; color: var(--primary); font-size: 12px; font-weight: 600; text-decoration: none; }
-@media (max-width: 900px) { .empty-split { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .wa-split { grid-template-columns: 1fr; } .current-box { position: static; } }
 </style>

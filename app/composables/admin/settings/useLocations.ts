@@ -82,6 +82,8 @@ export const useLocations = () => {
         location_name: records[0]!.location_name,
         city: records[0]!.city,
         province: records.map(record => record.province).find(Boolean) ?? null,
+        region_code: records.map(record => record.region_code).find(Boolean) ?? null,
+        wage_classification: records.map(record => record.wage_classification).find(Boolean) ?? null,
         status: records.some(record => record.status),
         employees: records.reduce((sum, record) => sum + (record.employments_count ?? 0), 0),
       }))
@@ -185,18 +187,21 @@ export const useLocations = () => {
     return failures
   }
 
-  // Company and wage region / classification are not sent from the Locations page
+  // The region (and classification) decide the minimum wage of the location's employees
   const toFields = (form: LocationFormData) => {
     const location_name = form.location_name.trim()
     const city = form.city.trim()
 
     if (!location_name) throw new Error('Location name is required.')
     if (!city) throw new Error('City is required.')
+    if (!form.region_code) throw new Error('Region is required.')
 
     return {
       location_name,
       city,
       province: form.province.trim() || null,
+      region_code: form.region_code,
+      wage_classification: form.wage_classification || 'non_agriculture',
       status: form.status,
     }
   }

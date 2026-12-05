@@ -51,16 +51,21 @@ export interface LocationGroup {
   location_name: string
   city: string
   province: string | null
+  /** Minimum wage region (Compensation › Regional Rates) */
+  region_code: string | null
+  wage_classification: string | null
   /** Active when any copy is active. */
   status: boolean
   employees: number
 }
 
-/** Add / Edit Location form. Company and wage region are not edited here. */
+/** Add / Edit Location form. The region decides the minimum wage of its employees. */
 export interface LocationFormData {
   location_name: string
   city: string
   province: string
+  region_code: string
+  wage_classification: string
   status: boolean
 }
 

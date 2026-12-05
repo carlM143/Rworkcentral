@@ -83,7 +83,7 @@ const handleOpenModule = (
       title="Settings"
       description="Manage company configuration and HRIS preferences. Users and roles are in System › Users & Access."
     >
-      <AppButton
+      <!-- <AppButton
         :icon="Settings2"
         @click="
           info(
@@ -93,7 +93,7 @@ const handleOpenModule = (
         "
       >
         Configure System
-      </AppButton>
+      </AppButton> -->
     </PageHeader>
 
     <!-- STATS -->

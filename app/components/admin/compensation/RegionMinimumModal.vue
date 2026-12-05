@@ -47,8 +47,8 @@ const regionLocations = computed(() =>
   props.regional.locations.filter(l => l.region_code && l.region_code === form.region_code),
 )
 
-/** Locations without a region yet (can be added to the selected region) */
-const unassigned = computed(() => props.regional.locations.filter(l => !l.region_code))
+/** Old locations without a region: set it in Settings › Locations (Edit) */
+const unassignedCount = computed(() => props.regional.locations.filter(l => !l.region_code).length)
 
 const current = computed(() => {
   const rate = props.regional.rates.find(r => r.region_code === form.region_code && r.classification === form.classification)
@@ -184,23 +184,15 @@ const save = async () => {
 
         <template v-if="form.region_code">
           <div class="field">
-            <span>Work locations that follow this region</span>
-            <div v-if="regionLocations.length || unassigned.length" class="loc-list">
-              <!-- already in this region -->
-              <label v-for="l in regionLocations" :key="l.id" class="loc on locked">
-                <input type="checkbox" checked disabled>
+            <span>Work locations in this region</span>
+            <div v-if="regionLocations.length" class="loc-list">
+              <div v-for="l in regionLocations" :key="l.id" class="loc locked">
                 <MapPin :size="14" />
-                <span><strong>{{ l.name }}</strong><small>{{ l.employees }} employee(s) · already in this region</small></span>
-              </label>
-              <!-- no region yet: check to add -->
-              <label v-for="l in unassigned" :key="l.id" class="loc" :class="{ on: form.add_location_ids.includes(l.id) }">
-                <input type="checkbox" :checked="form.add_location_ids.includes(l.id)" @change="toggleLocation(l.id)">
-                <MapPin :size="14" />
-                <span><strong>{{ l.name }}</strong><small>{{ l.employees }} employee(s) · no region yet</small></span>
-              </label>
+                <span><strong>{{ l.name }}</strong><small>{{ l.city }}{{ l.province ? `, ${l.province}` : '' }} · {{ l.employees }} employee(s)</small></span>
+              </div>
             </div>
-            <p v-else class="hint">No work location is available for this region.</p>
-            <small v-if="unassigned.length" class="sub">Check the locations whose employees use this region’s minimum. They then appear in Work Locations.</small>
+            <p v-else class="hint">No work location in this region yet. Add one in Settings › Locations and choose this region.</p>
+            <small v-if="unassignedCount" class="sub">{{ unassignedCount }} older location(s) have no region: edit them in Settings › Locations.</small>
           </div>
 
           <div class="grid2">
@@ -292,6 +284,7 @@ const save = async () => {
 .loc small { color: var(--text-muted); font-size: 11px; }
 .loc.on { border-color: var(--primary); background: var(--primary-soft); }
 .loc.locked { cursor: default; opacity: .85; }
+.link-btn { width: fit-content; padding: 0; border: 0; background: transparent; color: var(--primary); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .result { margin: -4px 0 0; color: var(--green); font-size: 13px; }
 .result b { font-size: 15px; }
 .chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card-soft); color: var(--text-primary); font-family: inherit; font-size: 12px; font-weight: 600; }
