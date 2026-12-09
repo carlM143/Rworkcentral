@@ -13,17 +13,9 @@ import type {
 defineProps<{
   groups: PayrollGroup[]
   loading: boolean
-  showingFrom: number
-  showingTo: number
-  totalItems: number
-  totalPages: number
   /** Row actions the user may use (Roles & Permissions). */
   allowedActions: PayrollGroupAction[]
 }>()
-
-const currentPage = defineModel<number>('page', {
-  default: 1,
-})
 
 const emit = defineEmits<{
   action: [
@@ -119,17 +111,6 @@ const frequencyLabel = (frequency: string) => {
           />
         </td>
       </tr>
-    </template>
-
-    <template #bottom>
-      <BaseTableFooter
-        v-model="currentPage"
-        :showing-from="showingFrom"
-        :showing-to="showingTo"
-        :total-items="totalItems"
-        :total-pages="totalPages"
-        item-label="payroll groups"
-      />
     </template>
   </BaseDataTable>
 </template>

@@ -3,6 +3,7 @@
 import '~/assets/css/employee-theme.css'
 import { EMPLOYEE_MODULE, employeeFeatureForPath } from '~/utils/employeeAccess'
 import { ADMIN_MENU } from '~/utils/adminAccess'
+import { useEvaluationReminders } from '~/composables/employee/useMyEvaluations'
 import {
   LayoutDashboard,
   ArrowLeftRight,
@@ -24,10 +25,20 @@ import {
   Building2,
   House,
   ScanLine,
-  Briefcase
+  Briefcase,
+  ClipboardList
 } from 'lucide-vue-next'
 
 const route = useRoute()
+
+// Number beside Evaluations: forms HR reminded about that are not submitted yet.
+const evaluationReminders = useEvaluationReminders()
+const badgeFor = (to: string) => (to === '/employee/evaluations' ? evaluationReminders.count.value : 0)
+onMounted(() => { void evaluationReminders.refresh() })
+watch(() => route.path, () => { void evaluationReminders.refresh() })
+let reminderTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => { reminderTimer = setInterval(() => { void evaluationReminders.refresh() }, 60000) })
+onBeforeUnmount(() => { if (reminderTimer) clearInterval(reminderTimer) })
 const auth = useAuth()
 const moreDialog = ref<HTMLDialogElement | null>(null)
 const moreOpen = ref(false)
@@ -47,7 +58,7 @@ const closeMore = () => {
 }
 
 const moreActive = computed(() =>
-  ['/employee/profile', '/employee/leave-credit', '/employee/loans', '/employee/calendar', '/employee/payslips']
+  ['/employee/profile', '/employee/leave-credit', '/employee/loans', '/employee/calendar', '/employee/payslips', '/employee/evaluations']
     .some(base => route.path === base || route.path.startsWith(`${base}/`))
 )
 
@@ -120,6 +131,8 @@ const allMenuItems = [
   { label: 'Requests', icon: ClipboardCheck, to: '/employee/requests' },
   { label: 'Payslips', icon: WalletCards, to: '/employee/payslips' },
   { label: 'Loans', icon: Landmark, to: '/employee/loans' },
+  // Evaluation forms HR sent to fill up
+  { label: 'Evaluations', icon: ClipboardList, to: '/employee/evaluations' },
 ]
 
 const allBottomItems = [
@@ -275,6 +288,7 @@ watch(() => route.fullPath, () => {
             >
               <component :is="item.icon" :size="19" :stroke-width="1.9" />
               <span>{{ item.label }}</span>
+              <b v-if="badgeFor(item.to) > 0" class="menu-badge" :title="`${badgeFor(item.to)} evaluation(s) HR reminded you to submit`">{{ badgeFor(item.to) }}</b>
             </NuxtLink>
           </template>
         </nav>
@@ -444,6 +458,11 @@ watch(() => route.fullPath, () => {
           <Landmark :size="20" />
           <span>Loans</span>
         </NuxtLink>
+        <NuxtLink to="/employee/evaluations" :aria-current="route.path.startsWith('/employee/evaluations') ? 'page' : undefined" @click="closeMore">
+          <ClipboardList :size="20" />
+          <span>Evaluations</span>
+          <b v-if="evaluationReminders.count.value > 0" class="menu-badge">{{ evaluationReminders.count.value }}</b>
+        </NuxtLink>
         <NuxtLink to="/employee/profile" :aria-current="route.path === '/employee/profile' ? 'page' : undefined" @click="closeMore">
           <UserRound :size="20" />
           <span>Profile</span>
@@ -496,6 +515,7 @@ watch(() => route.fullPath, () => {
 .menu-link:focus-visible { outline: 2px solid #bdd4ff; outline-offset: -2px; }
 .menu-link { display: flex; min-height: 44px; align-items: center; gap: 12px; width: 100%; padding: 0 13px; border: 0; border-radius: 9px; background: transparent; color: #d5e2f3; font-size: 13px; font-weight: 500; text-align: left; transition: background .18s ease; }
 .menu-link:hover { background: rgba(255, 255, 255, .07); color: white; }
+.menu-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; }
 .menu-link.active { background: linear-gradient(90deg, #1e6df3, #327cff); color: white; box-shadow: 0 5px 14px rgba(12, 86, 212, .25); }
 .sign-out { width: calc(100% - 24px); margin: 0 12px; flex-shrink: 0; }
 .switch-portal { width: calc(100% - 24px); margin: 8px 12px 0; flex-shrink: 0; }

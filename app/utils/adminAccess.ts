@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CalendarDays,
   ClipboardCheck,
+  ClipboardList,
   Clock3,
   HandCoins,
   House,
@@ -163,7 +164,14 @@ export const ADMIN_MENU: AdminMenuItem[] = [
       { label: 'WFH Document Review', to: '/admin/wfh/documents', access: a('wfh', 'documents.view') },
     ],
   },
-  { label: 'Evaluation Templates', icon: ClipboardCheck, to: '/admin/performance/templates', access: a('evaluation', 'templates.view') },
+  {
+    label: 'Evaluations', key: 'evaluation', icon: ClipboardList,
+    children: [
+      { label: 'Evaluation Templates', to: '/admin/performance/templates', access: a('evaluation', 'templates.view') },
+      // HR sends a template to at least 3 evaluators
+      { label: 'Send Evaluations', to: '/admin/performance/evaluations', access: a('evaluation', 'evaluations.view') },
+    ],
+  },
   {
     label: 'Employee Lifecycle', key: 'employee-lifecycle', icon: UserRound,
     children: [

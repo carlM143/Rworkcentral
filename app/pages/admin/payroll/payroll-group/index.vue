@@ -1,4 +1,3 @@
-
 <!-- pages index -->
 <script setup lang="ts">
 import {
@@ -304,16 +303,25 @@ watch(successMessage, (value) => {
     <!-- TABLE -->
 
     <PayrollGroupTable
-      v-model:page="currentPage"
       :groups="paginatedGroups"
       :loading="loading"
-      :showing-from="showingFrom"
-      :showing-to="showingTo"
-      :total-items="filteredGroups.length"
-      :total-pages="totalPages"
       :allowed-actions="allowedActions"
       @action="handleAction"
     />
+
+    <!-- PAGINATION (outside the table, like the other modules) -->
+
+    <div class="table-footer">
+      <p>
+        Showing <strong>{{ showingFrom }}–{{ showingTo }}</strong>
+        of <strong>{{ filteredGroups.length }}</strong> payroll groups
+      </p>
+
+      <AppPagination
+        v-model="currentPage"
+        :total-pages="totalPages"
+      />
+    </div>
 
     <!-- CREATE / EDIT -->
 
@@ -379,6 +387,24 @@ watch(successMessage, (value) => {
   color: var(--red);
 }
 
+.table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 15px 3px;
+}
+
+.table-footer p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.table-footer strong {
+  color: var(--text-primary);
+}
+
 .success-alert {
   background: rgb(34 197 94 / 10%);
   color: var(--green);
@@ -393,6 +419,13 @@ watch(successMessage, (value) => {
 @media(max-width: 550px) {
   .stats-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media(max-width: 650px) {
+  .table-footer {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 </style>

@@ -69,6 +69,21 @@ const reset = () => {
 const rows = computed(() => result.value?.data ?? [])
 const stats = computed(() => result.value?.stats)
 
+// =====================================================
+// PAGINATION (10 per page; pages follow the number of rows)
+// =====================================================
+
+const PER_PAGE = 10
+const currentPage = ref(1)
+const totalPages = computed(() => Math.max(1, Math.ceil(rows.value.length / PER_PAGE)))
+const pagedRows = computed(() => rows.value.slice((currentPage.value - 1) * PER_PAGE, currentPage.value * PER_PAGE))
+const showingFrom = computed(() => (rows.value.length ? (currentPage.value - 1) * PER_PAGE + 1 : 0))
+const showingTo = computed(() => Math.min(currentPage.value * PER_PAGE, rows.value.length))
+
+// Back to page 1 when the filters change; stay within the pages there are.
+watch(() => [filters.as_of, filters.search, filters.region, filters.department_id, filters.status], () => { currentPage.value = 1 })
+watch(totalPages, (count) => { if (currentPage.value > count) currentPage.value = count })
+
 const setStatus = (status: ComplianceStatus | '') => {
   filters.status = filters.status === status ? '' : status
 }
@@ -242,7 +257,7 @@ const exportCsv = () => {
       </template>
 
       <template #rows>
-        <tr v-for="r in rows" :key="r.employee_id">
+        <tr v-for="r in pagedRows" :key="r.employee_id">
           <td>
             <strong class="name">{{ r.employee }}</strong>
             <small>{{ r.emp_id }}<template v-if="r.employment_type"> · {{ r.employment_type }}</template></small>
@@ -272,6 +287,15 @@ const exportCsv = () => {
         </tr>
       </template>
     </BaseDataTable>
+
+    <!-- PAGINATION (outside the table, like the other modules) -->
+    <div v-if="rows.length" class="table-footer">
+      <p>
+        Showing <strong>{{ showingFrom }}–{{ showingTo }}</strong>
+        of <strong>{{ rows.length }}</strong> employees
+      </p>
+      <AppPagination v-model="currentPage" :total-pages="totalPages" />
+    </div>
 
     <!-- DETAILS -->
     <div v-if="selected" class="backdrop" @click.self="selected = null">
@@ -385,4 +409,8 @@ dd { margin: 0; color: var(--text-primary); }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   dl > div { grid-template-columns: 1fr; gap: 2px; }
 }
+.table-footer { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 15px 3px; }
+.table-footer p { margin: 0; color: var(--text-muted); font-size: 12px; }
+.table-footer strong { color: var(--text-primary); }
+@media (max-width: 650px) { .table-footer { align-items: flex-start; flex-direction: column; } }
 </style>

@@ -23,8 +23,11 @@ const PAGES: { to: string, feature: string }[] = [
   { to: '/employee/loans', feature: 'loans' },
 ]
 
-/** Pages every employee-portal user may open. */
-const OPEN_PAGES = ['/employee/login', '/employee/profile', '/employee/no-access', '/employee/requests']
+/**
+ * Pages every employee-portal user may open.
+ * Evaluations: any employee HR picks as an evaluator must be able to fill up the form.
+ */
+const OPEN_PAGES = ['/employee/login', '/employee/profile', '/employee/no-access', '/employee/requests', '/employee/evaluations']
 
 /** Feature a path needs, or null when any employee-portal user may open it. */
 export const employeeFeatureForPath = (path: string): string | null => {
