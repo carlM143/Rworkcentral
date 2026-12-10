@@ -199,10 +199,11 @@ const applyTheme = () => {
   }
 }
 
-const toggleTheme = () => {
-  isDark.value = !isDark.value
-  applyTheme()
-}
+const toggleTheme = (event?: MouseEvent) =>
+  switchTheme(event, () => {
+    isDark.value = !isDark.value
+    applyTheme()
+  })
 
 const signOut = async () => {
   closeMore()
@@ -359,10 +360,12 @@ watch(() => route.fullPath, () => {
             class="icon-button"
             :aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
             :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
-            @click="toggleTheme"
+            @click="toggleTheme($event)"
           >
-            <Sun v-if="isDark" :size="20" />
-            <Moon v-else :size="20" />
+            <Transition name="theme-icon" mode="out-in">
+              <Sun v-if="isDark" key="sun" :size="20" />
+              <Moon v-else key="moon" :size="20" />
+            </Transition>
           </button>
           <span class="topbar-separator" />
           <div class="company-selector">

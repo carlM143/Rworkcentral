@@ -205,10 +205,11 @@ const applyTheme = () => {
   )
 }
 
-const toggleDarkMode = () => {
-  isDark.value = !isDark.value
-  applyTheme()
-}
+const toggleDarkMode = (event?: MouseEvent) =>
+  switchTheme(event, () => {
+    isDark.value = !isDark.value
+    applyTheme()
+  })
 
 // =====================================================
 // COMPANY MENU
@@ -579,29 +580,19 @@ onBeforeUnmount(() => {
 
           <GlobalSearch />
         </div>
-
-        <div class="topbar-right">
-          <!-- DARK MODE -->
-          <button
-            type="button"
-            class="icon-button"
-            :title="
-              isDark
-                ? 'Switch to light mode'
-                : 'Switch to dark mode'
-            "
-            @click="toggleDarkMode"
-          >
-            <Sun
-              v-if="isDark"
-              :size="20"
-            />
-
-            <Moon
-              v-else
-              :size="20"
-            />
-          </button>
+                <div class="topbar-right">
+                  <!-- DARK MODE -->
+                  <button
+          type="button"
+          class="icon-button"
+          :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
+          @click="toggleDarkMode($event)"
+        >
+          <Transition name="theme-icon" mode="out-in">
+            <Sun v-if="isDark" key="sun" :size="20" />
+            <Moon v-else key="moon" :size="20" />
+          </Transition>
+        </button>
 
           <!-- NOTIFICATIONS -->
           <NotificationBell />

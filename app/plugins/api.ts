@@ -101,9 +101,14 @@ export default defineNuxtPlugin((nuxtApp) => {
     },
   })
 
+  const currentToken = () =>
+    import.meta.client
+      ? (sessionStorage.getItem('rworkcentral-token') ?? localStorage.getItem('rworkcentral-token'))
+      : null
+
   return {
     provide: {
-      api,
+      api: withApiCache(api, currentToken),
     },
   }
 })
