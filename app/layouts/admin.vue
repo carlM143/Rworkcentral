@@ -18,6 +18,7 @@ import { ADMIN_MENU, SYSTEM_MENU, type AdminMenuChild, type AdminMenuItem } from
 
 import NotificationBell from '~/components/admin/notifications/NotificationBell.vue'
 import AppConfirmHost from '~/components/shared/AppConfirmHost.vue'
+import GlobalSearch from '~/components/admin/GlobalSearch.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -576,19 +577,7 @@ onBeforeUnmount(() => {
             <Menu :size="21" />
           </button>
 
-          <div class="search-box">
-            <Search
-              :size="19"
-              class="search-icon"
-            />
-
-            <input
-              type="text"
-              placeholder="Search employees, features..."
-            >
-
-            <kbd>⌘ K</kbd>
-          </div>
+          <GlobalSearch />
         </div>
 
         <div class="topbar-right">

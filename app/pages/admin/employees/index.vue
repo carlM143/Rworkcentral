@@ -1,4 +1,3 @@
-
 <script setup lang="ts">
 import {
   Plus,
@@ -44,6 +43,14 @@ const {
 } = useEmployees('Active')
 
 const router = useRouter()
+const route = useRoute()
+
+// From the header search (Ctrl + K): /admin/employees?search=1019
+// opens the directory already filtered to that employee.
+if (route.query.search) search.value = String(route.query.search)
+watch(() => route.query.search, (v) => {
+  search.value = v ? String(v) : ''
+})
 
 // CREATE EMPLOYEE
 const goToCreateEmployee = () => {
