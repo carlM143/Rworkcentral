@@ -107,14 +107,14 @@ const selectStep = (step: number) => {
         <div class="step-circle">
           <Check
             v-if="isCompleted(step.number)"
-            :size="14"
+            :size="16"
             :stroke-width="2.5"
           />
 
           <component
             :is="step.icon"
             v-else
-            :size="14"
+            :size="16"
           />
         </div>
 
@@ -169,9 +169,9 @@ const selectStep = (step: number) => {
 
 .step-item {
   display: flex;
-  min-width: 105px;
+  min-width: 120px;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 
   padding: 6px;
 
@@ -193,8 +193,8 @@ const selectStep = (step: number) => {
 
 .step-circle {
   display: flex;
-  width: 29px;
-  height: 29px;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -240,16 +240,16 @@ const selectStep = (step: number) => {
 .step-info strong {
   color: var(--text-secondary);
 
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 650;
 }
 
 .step-info span {
-  margin-top: 2px;
+  margin-top: 3px;
 
   color: var(--text-muted);
 
-  font-size: 7px;
+  font-size: 11px;
 }
 
 .step-item.active .step-info strong {
@@ -274,13 +274,20 @@ const selectStep = (step: number) => {
   background: var(--green);
 }
 
+/* Not enough room for all 7 descriptions: keep the titles only */
+@media (max-width: 1400px) {
+  .step-info span {
+    display: none;
+  }
+}
+
 @media (max-width: 1100px) {
   .employee-stepper {
     align-items: stretch;
   }
 
   .step-wrapper {
-    min-width: 145px;
+    min-width: 165px;
   }
 
   .step-line {
