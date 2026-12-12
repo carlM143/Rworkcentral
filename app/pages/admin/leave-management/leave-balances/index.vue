@@ -1,21 +1,23 @@
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { ArrowLeft, Download, SlidersHorizontal, RefreshCw } from 'lucide-vue-next'
 
 import LeaveBalanceStats from '~/components/admin/leave/balances/LeaveBalanceStats.vue'
 import LeaveBalanceFilters from '~/components/admin/leave/balances/LeaveBalanceFilters.vue'
 import LeaveBalanceTable from '~/components/admin/leave/balances/LeaveBalanceTable.vue'
+import LeaveCreditAdjustModal from '~/components/admin/leave/balances/LeaveCreditAdjustModal.vue'
 import { useLeaveBalances } from '~/composables/admin/leave-balances/useLeaveBalances'
 
 definePageMeta({ layout: 'admin' })
 
 const router = useRouter()
 const route = useRoute()
-const { info } = useToast()
+const toast = useToast() as Record<string, (title: string, message?: string) => void>
 
 const {
   balances,
+  employeeBalances,
   loading,
   loadError,
   search,
@@ -43,18 +45,61 @@ const handleBack = () => {
   router.push('/admin/leave-management')
 }
 
-const handleExport = () => {
-  info(
-    'Export Leave Balances',
-    'Leave balance export functionality will be connected later.',
-  )
+// EXPORT: CSV (opens in Excel), one row per employee and leave type, following the current filters
+const csvCell = (value: unknown) => {
+  const text = value === null || value === undefined ? '' : String(value)
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
-const handleAdjustCredits = () => {
-  info(
-    'Adjust Leave Credits',
-    'Manual credit adjustment will be connected after verifying the balance API.',
+const STATUS_LABEL: Record<string, string> = { healthy: 'Healthy', low: 'Low Balance', none: 'No Credits' }
+
+const handleExport = () => {
+  if (!filteredBalances.value.length) {
+    toast.warning?.('Nothing to export', 'No employee matches the current filters.')
+    return
+  }
+
+  const header = [
+    'Employee ID', 'Employee', 'Department', 'Position', 'Employment Type', 'Leave Type',
+    'Allocated', 'Used', 'Adjustments', 'Carry Over', 'Expired', 'Available', 'Balance Status',
+  ]
+
+  const rows = filteredBalances.value.flatMap(emp =>
+    emp.records.map(r => [
+      emp.emp_id, emp.employee, emp.department, emp.position, emp.employmentType,
+      r.leave_type || `Policy #${r.leave_policy_id}`,
+      r.allocated, r.deductions, r.adjustments, r.carry_over, r.expired, r.available,
+      STATUS_LABEL[emp.status] ?? emp.status,
+    ]),
   )
+
+  const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `leave-balances-${new Date().toISOString().slice(0, 10)}.csv`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+
+  toast.success?.('Export ready', `${filteredBalances.value.length} employee(s) exported.`)
+}
+
+// ADJUST CREDITS: add or deduct credits for one employee and leave type
+const showAdjust = ref(false)
+
+const handleAdjustCredits = () => {
+  if (!employeeBalances.value.length) {
+    toast.warning?.('No leave balances yet', 'Load the balances first, then try again.')
+    return
+  }
+  showAdjust.value = true
+}
+
+const handleAdjusted = () => {
+  void loadBalances()
 }
 </script>
 
@@ -82,6 +127,7 @@ const handleAdjustCredits = () => {
         <AppButton
           variant="secondary"
           :icon="Download"
+          :disabled="loading"
           @click="handleExport"
         >
           Export
@@ -89,6 +135,7 @@ const handleAdjustCredits = () => {
 
         <AppButton
           :icon="SlidersHorizontal"
+          :disabled="loading"
           @click="handleAdjustCredits"
         >
           Adjust Credits
@@ -135,6 +182,14 @@ const handleAdjustCredits = () => {
         Retry
       </AppButton>
     </div>
+
+    <!-- ADJUST CREDITS MODAL -->
+    <LeaveCreditAdjustModal
+      :open="showAdjust"
+      :employees="employeeBalances"
+      @close="showAdjust = false"
+      @saved="handleAdjusted"
+    />
 
     <!-- TABLE -->
     <LeaveBalanceTable
