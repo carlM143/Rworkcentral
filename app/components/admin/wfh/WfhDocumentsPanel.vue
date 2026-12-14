@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import {
-  Ban, CalendarDays, Check, ClipboardList, Download, FileText, History, Paperclip,
-  RefreshCw, RotateCcw, Upload, X,
+  Ban, CheckCircle2, ClipboardList, Clock, Download, FileText, History,
+  RefreshCw, RotateCcw,
 } from 'lucide-vue-next'
 import PageHeader from '~/components/shared/PageHeader.vue'
 import StatCard from '~/components/shared/StatCard.vue'
@@ -93,18 +93,30 @@ watch([search, department, status], () => {
 const sum = (pick: (r: WfhDocumentRecord) => number) => records.value.reduce((n, r) => n + pick(r), 0)
 
 const stats = computed(() => [
-  { label: 'Approved WFH Requests', value: records.value.filter(r => r.status === 'approved').length, description: 'With daily tracking', icon: FileText, tone: 'blue' as const },
-  { label: 'Days for Review', value: sum(r => r.status === 'approved' ? r.counts.submitted : 0), description: 'Submitted, awaiting HR', icon: CalendarDays, tone: 'orange' as const },
-  { label: 'Returned Days', value: sum(r => r.status === 'approved' ? r.counts.returned : 0), description: 'Waiting for resubmission', icon: RotateCcw, tone: 'red' as const },
-  { label: 'Attachments', value: sum(r => r.counts.attachments), description: 'Images and documents', icon: Paperclip, tone: 'purple' as const },
+  { label: 'Awaiting Supervisor', value: sum(r => r.status === 'approved' ? (r.counts.awaiting_supervisor ?? 0) : 0), description: 'Pending Supervisor "Noted by"', icon: Clock, tone: 'orange' as const },
+  { label: 'Ready for HR Final', value: sum(r => r.status === 'approved' ? (r.counts.awaiting_hr ?? 0) : 0), description: 'Noted by Supervisor, ready to post', icon: ClipboardList, tone: 'blue' as const },
+  { label: 'Verified & Posted', value: sum(r => r.status === 'approved' ? r.counts.accepted : 0), description: 'Days posted to Time Logs', icon: CheckCircle2, tone: 'green' as const },
+  { label: 'Returned / Voided', value: sum(r => r.status === 'approved' ? (r.counts.returned + (r.counts.voided ?? 0)) : 0), description: 'Returned or missed 6:30 PM cutoff', icon: RotateCcw, tone: 'red' as const },
 ])
+
+const approvalStageOf = (d: WfhDocumentRecord): { status: string, label: string } => {
+  if (d.status === 'cancelled') return { status: 'cancelled', label: 'Cancelled' }
+  const awaitingSup = d.counts.awaiting_supervisor ?? 0
+  const awaitingHr = d.counts.awaiting_hr ?? 0
+  if (awaitingSup > 0) return { status: 'for_review', label: `Awaiting Supervisor (${awaitingSup})` }
+  if (awaitingHr > 0) return { status: 'for_review', label: `Ready for HR (${awaitingHr})` }
+  if (d.counts.returned > 0) return { status: 'returned', label: `Returned (${d.counts.returned})` }
+  if (d.counts.expected > 0 && d.counts.accepted === d.counts.expected) return { status: 'completed', label: 'Verified & Posted' }
+  if ((d.counts.voided ?? 0) > 0 && d.counts.accepted === 0) return { status: 'cancelled', label: `Voided (${d.counts.voided})` }
+  return { status: 'incomplete', label: 'Not Submitted' }
+}
 
 // =====================================================
 // ROW ACTIONS
 // =====================================================
 
 const menuItems = (record: WfhDocumentRecord): WfhMenuItem[] => [
-  { key: 'days', label: 'Verify Proof of Work', icon: ClipboardList },
+  { key: 'days', label: 'Review Daily Activity Logs', icon: ClipboardList },
   { key: 'request', label: 'View Request', icon: FileText },
   { key: 'history', label: 'View History', icon: History, dividerBefore: true },
   ...(record.status === 'approved' ? [{ key: 'cancel', label: 'Cancel WFH', icon: Ban, danger: true, dividerBefore: true }] : []),
@@ -164,8 +176,8 @@ const exportCsv = () => {
 <template>
   <section class="wfh-page">
     <PageHeader
-      title="WFH Document Review"
-      description="Review the daily proof of work employees submit for approved work-from-home requests."
+      title="WFH Activity Log Review"
+      description="Review daily WFH Activity Logs (APS.HRA.FL.079) through Supervisor verification and HR final attendance posting."
     >
       <button type="button" class="btn ghost" :disabled="loading" @click="load"><RefreshCw :size="15" /> Refresh</button>
       <button type="button" class="btn ghost" :disabled="!filtered.length" @click="exportCsv"><Download :size="15" /> Export</button>
@@ -193,20 +205,19 @@ const exportCsv = () => {
     />
 
     <BaseDataTable
-      title="WFH Requests"
-      description="Review approved requests and view cancelled request history."
+      title="Activity Log Approvals"
+      description="Review submitted WFH tasks, edit or add tasks before approval, monitor completed progress & proofs, and post verified days to attendance."
       :has-rows="pageRows.length > 0"
       :loading="loading"
-      :empty-title="records.length ? 'No requests match your filters' : 'No approved or cancelled WFH requests yet'"
-      :empty-description="records.length ? 'Try adjusting your filters.' : 'Approve a request in WFH Requests to start daily review.'"
+      :empty-title="records.length ? 'No activity logs match your filters' : 'No approved WFH requests yet'"
+      :empty-description="records.length ? 'Try adjusting your filters.' : 'Approve a WFH request first to start daily activity log review.'"
     >
       <template #headers>
         <th>Request / Employee</th>
         <th>Department</th>
         <th>WFH Period</th>
-        <th>Days Accepted</th>
-        <th>Attachments</th>
-        <th>Status</th>
+        <th>Activity Logs</th>
+        <th>Approval Stage</th>
         <th class="text-right">Actions</th>
       </template>
 
@@ -219,25 +230,41 @@ const exportCsv = () => {
           </td>
           <td>{{ d.employee.department || '—' }}</td>
           <td>{{ wfhPeriodText(d.start_date, d.end_date) }}</td>
-          <td>{{ d.counts.accepted }} / {{ d.counts.expected }}</td>
           <td>
             <button type="button" class="text-action" @click="open(d, 'days')">
-              <Paperclip :size="13" /> {{ d.counts.attachments }} attachments
+              <ClipboardList :size="13" />
+              {{ d.counts.accepted }} / {{ d.counts.expected }} verified
+              <template v-if="(d.counts.entries ?? 0) > 0"> · {{ d.counts.entries }} task(s)</template>
             </button>
           </td>
-          <td><WfhStatusPill :status="d.document_status" :label="STATUS_LABELS[d.document_status] ?? d.document_status" /></td>
-          <td class="text-right">
-            <WfhActionMenu
-              :items="menuItems(d)"
-              :label="`Actions for ${d.request_no}`"
-              @select="key => open(d, key)"
+          <td>
+            <WfhStatusPill
+              :status="approvalStageOf(d).status"
+              :label="approvalStageOf(d).label"
             />
+          </td>
+          <td class="text-right">
+            <div style="display:inline-flex;align-items:center;gap:0.4rem;">
+              <button
+                type="button"
+                class="btn ghost"
+                style="padding:0.32rem 0.65rem;font-size:0.76rem;"
+                @click="open(d, 'days')"
+              >
+                <ClipboardList :size="13" /> Review
+              </button>
+              <WfhActionMenu
+                :items="menuItems(d)"
+                :label="`Actions for ${d.request_no}`"
+                @select="key => open(d, key)"
+              />
+            </div>
           </td>
         </tr>
       </template>
 
       <template v-if="loadError" #empty>
-        <strong>Unable to load WFH documents</strong>
+        <strong>Unable to load WFH activity logs</strong>
         <span>{{ loadError }}</span>
         <button type="button" class="btn ghost" @click="load">Try again</button>
       </template>

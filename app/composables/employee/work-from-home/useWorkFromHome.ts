@@ -1,5 +1,8 @@
 import type {
   ScheduleData,
+  WfhActivityLogResponse,
+  WfhActivityLogSubmitPayload,
+  WfhProgressUpdatePayload,
   WfhDayProofPayload,
   WfhPreviewData,
   WfhPreviewPayload,
@@ -61,5 +64,53 @@ export const useWorkFromHome = () => {
     return $api<{ message?: string }>(`${BASE}/${requestId}/days`, { method: 'POST', body })
   }
 
-  return { list, schedule, preview, create, update, attachDayProof }
+  /** GET /employee/wfh-requests/{id}/activity-log/{date} — load Daily Activity Log form for a date. */
+  const getActivityLog = async (requestId: number, date: string) =>
+    (await $api<{ data: WfhActivityLogResponse }>(`${BASE}/${requestId}/activity-log/${date}`)).data
+
+  /** POST /employee/wfh-requests/{id}/activity-log — save draft or submit Daily Activity Log. */
+  const submitActivityLog = (requestId: number, payload: WfhActivityLogSubmitPayload) => {
+    const body = new FormData()
+    body.append('date_attendance', payload.date_attendance)
+    body.append('mode', payload.mode)
+    body.append('entries', JSON.stringify(payload.entries))
+    body.append('end_of_day_summary', payload.end_of_day_summary || '')
+    body.append('employee_certified', payload.employee_certified ? '1' : '0')
+    ;(payload.images ?? []).forEach(image => body.append('images[]', image))
+    if (payload.document) body.append('document', payload.document)
+
+    return $api<{ message?: string, data?: WfhRequest }>(`${BASE}/${requestId}/activity-log`, {
+      method: 'POST',
+      body,
+    })
+  }
+
+  /** POST /employee/wfh-requests/{id}/activity-log/progress — update progress with timestamp & proof after approval. */
+  const updateActivityProgress = (requestId: number, payload: WfhProgressUpdatePayload) => {
+    const body = new FormData()
+    body.append('date_attendance', payload.date_attendance)
+    body.append('entries', JSON.stringify(payload.entries))
+    if (payload.proofs) {
+      for (const [entryId, file] of Object.entries(payload.proofs)) {
+        body.append(`proofs[${entryId}]`, file)
+      }
+    }
+
+    return $api<{ message?: string, data?: WfhRequest }>(`${BASE}/${requestId}/activity-log/progress`, {
+      method: 'POST',
+      body,
+    })
+  }
+
+  return {
+    list,
+    schedule,
+    preview,
+    create,
+    update,
+    attachDayProof,
+    getActivityLog,
+    submitActivityLog,
+    updateActivityProgress,
+  }
 }

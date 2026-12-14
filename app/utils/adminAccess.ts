@@ -162,7 +162,8 @@ export const ADMIN_MENU: AdminMenuItem[] = [
     label: 'Work From Home', key: 'wfh', icon: House,
     children: [
       { label: 'WFH Requests', to: '/admin/wfh/requests', access: a('wfh', 'requests.view') },
-      { label: 'WFH Document Review', to: '/admin/wfh/documents', access: a('wfh', 'documents.view') },
+      { label: 'WFH Activity Log Review', to: '/admin/wfh/documents', access: a('wfh', 'documents.view') },
+      { label: 'WFH Progress Monitoring', to: '/admin/wfh/progress', access: a('wfh', 'documents.view') },
     ],
   },
   {
