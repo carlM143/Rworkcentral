@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight, Plus, Upload, X } from 'lucide-vue-next'
 import EmployeeLeaveDateCalendar from '~/components/employee/EmployeeLeaveDateCalendar.vue'
-import HolidayImportModal from '~/components/admin/holiday/HolidayImportModal.vue'
+import HolidayImportModal from '~/components/admin/holiday-management/holiday/HolidayImportModal.vue'
 
 definePageMeta({ alias: ['/admin/holiday-leave', '/admin/work-calendar'] })
 interface Location { id: number; location_name: string; city: string }
@@ -21,7 +21,8 @@ const selectedDay = ref('')
 const loading = ref(false)
 const error = ref('')
 const data = ref<CalendarData>({ holidays: [], locations: [], types: [] })
-const classificationOptions = computed(() => data.value.types.filter(type => ['REGULAR', 'SPECIAL', 'COMPANY', 'LOCAL'].includes(type.type_code)))
+// Every active holiday type — the same list as Holiday Pay (includes Double Holiday)
+const classificationOptions = computed(() => data.value.types)
 const formOpen = ref(false)
 const importOpen = ref(false)
 const saving = ref(false)
