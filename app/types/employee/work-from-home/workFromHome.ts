@@ -5,7 +5,33 @@
 
 export type WfhRequestStatus = 'pending' | 'approved' | 'rejected' | string
 
-export type WfhDayStatus = 'not_submitted' | 'draft' | 'submitted' | 'accepted' | 'returned'
+export type WfhDayStatus = 'not_submitted' | 'draft' | 'submitted' | 'accepted' | 'returned' | 'voided'
+
+export interface WfhActivityLogEntry {
+  id?: number
+  start_time: string
+  end_time: string
+  label?: string
+  task_description: string
+  remarks_output: string | null
+  progress_updated_at?: string | null
+  progress_proof?: WfhFileItem | null
+  duration_minutes: number
+  sort_order?: number
+}
+
+export interface WfhActivityCutoff {
+  cutoff_time: string
+  cutoff_at: string
+  timezone: string
+  is_future: boolean
+  is_past_cutoff: boolean
+  is_returned: boolean
+  is_locked: boolean
+  is_voided: boolean
+  can_edit: boolean
+  can_submit: boolean
+}
 
 /** One calendar day in the requested range. */
 export interface DateBreakdownItem {
@@ -24,12 +50,24 @@ export interface WfhFileItem {
   mime: 'image' | 'application/pdf'
 }
 
-/** Proof-of-work tracking for one approved WFH working day. */
+/** Daily Activity Log & Proof-of-work tracking for one approved WFH working day. */
 export interface WfhDayTracker {
   date: string
+  schedule_time?: string | null
   tracker_id: number | null
   status: WfhDayStatus
   remarks: string | null
+  end_of_day_summary?: string | null
+  employee_certified?: boolean
+  certified_at?: string | null
+  supervisor_status?: 'pending' | 'approved' | 'returned' | string
+  supervisor_approved_by?: string | null
+  supervisor_reviewed_at?: string | null
+  supervisor_remarks?: string | null
+  total_worked_minutes?: number
+  entries_edited_by?: string | null
+  entries_edited_at?: string | null
+  entries?: WfhActivityLogEntry[]
   submitted_at: string | null
   reviewed_at: string | null
   reviewed_by: string | null
@@ -41,9 +79,54 @@ export interface WfhProofCounts {
   expected: number
   not_submitted: number
   submitted: number
+  awaiting_supervisor?: number
+  awaiting_hr?: number
   accepted: number
   returned: number
+  voided?: number
   attachments: number
+  entries?: number
+}
+
+export interface WfhActivityLogResponse {
+  wfh: {
+    id: number
+    request_no: string
+    start_date: string
+    end_date: string
+    supervisor_name: string
+    reason: string
+  }
+  employee: {
+    id: number
+    emp_id: string | null
+    name: string
+    position: string | null
+    department: string | null
+    work_schedule: string | null
+  }
+  date: string
+  schedule_time: string | null
+  shift_start?: string | null
+  shift_end?: string | null
+  default_slots: WfhActivityLogEntry[]
+  tracker: WfhDayTracker | null
+  cutoff: WfhActivityCutoff
+}
+
+export interface WfhActivityLogSubmitPayload {
+  date_attendance: string
+  mode: 'draft' | 'submit'
+  entries: Array<{
+    start_time: string
+    end_time: string
+    task_description: string
+    remarks_output: string | null
+  }>
+  end_of_day_summary: string
+  employee_certified: boolean
+  images?: File[]
+  document?: File | null
 }
 
 export interface WfhRequest {
@@ -104,6 +187,15 @@ export interface WfhRequestPayload {
   end_date: string
   supervisor_name: string
   reason: string
+}
+
+export interface WfhProgressUpdatePayload {
+  date_attendance: string
+  entries: Array<{
+    id: number
+    remarks_output: string | null
+  }>
+  proofs?: Record<number, File>
 }
 
 /** POST /employee/wfh-requests/{id}/days */

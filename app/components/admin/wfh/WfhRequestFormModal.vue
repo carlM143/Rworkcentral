@@ -129,7 +129,7 @@ const submit = async () => {
       </div>
     </div>
 
-    <p class="hint">The request is saved as Pending. Approve it from the list to move it to WFH Document Review.</p>
+    <p class="hint">The request is saved as Pending. Approve it from the list to move it to WFH Activity Log Review.</p>
     <p v-if="error" class="error">{{ error }}</p>
 
     <div class="modal-actions">

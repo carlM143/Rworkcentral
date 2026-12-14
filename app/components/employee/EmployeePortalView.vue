@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ArrowUpRight, CalendarDays, Clock3, Umbrella, TimerReset, WalletCards, ClipboardCheck, Plus, Download, Megaphone, X, House, Camera, CheckCircle2, LogIn } from 'lucide-vue-next'
-import EmployeeWfhProofModal from '~/components/employee/EmployeeWfhProofModal.vue'
+import { ArrowUpRight, CalendarDays, Clock3, Umbrella, TimerReset, WalletCards, ClipboardCheck, Plus, Download, Megaphone, X, House, FileText, CheckCircle2, Upload, Paperclip, Send } from 'lucide-vue-next'
+import { employeeWfhError, useWorkFromHome } from '~/composables/employee/work-from-home/useWorkFromHome'
 import type { EmployeeRequest } from '~/composables/employee/useEmployeePortal'
 import { employeeLeavePolicy } from '~/utils/employeeLeavePolicy'
 import { employeeRequestCategory } from '~/utils/employeeRequestCategory'
@@ -31,35 +31,116 @@ onMounted(() => {
   void fetchWfhToday()
 })
 
-const wfhProofModalOpen = ref(false)
-const wfhActionError = ref('')
+const wfhApi = useWorkFromHome()
 const wfhPreviewImg = ref<any>(null)
+const dashProgressText = ref('')
+const dashProgressFile = ref<File | null>(null)
+const dashProgressSaving = ref(false)
+const dashProgressError = ref('')
 
-const handleWfhTimeIn = async () => {
-  wfhActionError.value = ''
-  const res = await timeInWfh()
-  if (res.success) {
-    notice.value = res.message
-  } else {
-    wfhActionError.value = res.message
+const wfhTodayTasks = computed(() =>
+  ((wfhToday.value?.tracker?.entries ?? []) as any[]).filter(e => String(e.task_description ?? '').trim() !== ''),
+)
+
+const isWfhEntryDone = (e: any) =>
+  String(e?.remarks_output ?? '').trim() !== '' && Boolean(e?.progress_proof)
+
+const wfhTodayProgressStats = computed(() => {
+  const entries = wfhTodayTasks.value
+  const done = entries.filter(isWfhEntryDone).length
+  return { total: entries.length, done, allDone: entries.length > 0 && done === entries.length }
+})
+
+const canSubmitDashboardProgress = computed(() => {
+  const t = wfhToday.value?.tracker
+  if (!t || t.status === 'voided') return false
+  return t.supervisor_status === 'approved' || t.status === 'accepted'
+})
+
+// Only the first incomplete task is active at a time; completing it auto-advances to the next!
+const activeDashboardTask = computed(() =>
+  wfhTodayTasks.value.find(e => !isWfhEntryDone(e)) ?? null,
+)
+
+const activeDashboardTaskIndex = computed(() => {
+  if (!activeDashboardTask.value) return -1
+  return wfhTodayTasks.value.findIndex(e => e.id === activeDashboardTask.value.id)
+})
+
+const completedDashboardTasks = computed(() =>
+  wfhTodayTasks.value.filter(isWfhEntryDone),
+)
+
+const formatWfhTime12 = (hhmm?: string | null): string => {
+  if (!hhmm) return '—'
+  const [hStr, mStr] = hhmm.split(':')
+  const h = Number(hStr)
+  const m = Number(mStr ?? 0)
+  if (Number.isNaN(h)) return hhmm
+  const period = h >= 12 ? 'PM' : 'AM'
+  const hour12 = h % 12 === 0 ? 12 : h % 12
+  return `${hour12}:${String(m).padStart(2, '0')} ${period}`
+}
+
+const onDashProofPicked = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  dashProgressFile.value = input.files?.[0] ?? null
+  dashProgressError.value = ''
+  input.value = ''
+}
+
+const submitDashboardTaskProgress = async () => {
+  const wfhId = wfhToday.value?.wfh?.id
+  const date = wfhToday.value?.date
+  const task = activeDashboardTask.value
+  if (!wfhId || !date || !task?.id) return
+
+  const remarks = dashProgressText.value.trim()
+  if (!remarks) {
+    dashProgressError.value = 'Please enter your Progress / Output remarks for this task.'
+    return
+  }
+  if (!dashProgressFile.value) {
+    dashProgressError.value = 'Please attach a Proof file (image or PDF) for this task.'
+    return
+  }
+
+  dashProgressSaving.value = true
+  dashProgressError.value = ''
+  try {
+    await wfhApi.updateActivityProgress(wfhId, {
+      date_attendance: date,
+      entries: [{ id: task.id, remarks_output: remarks }],
+      proofs: { [task.id]: dashProgressFile.value },
+    })
+    dashProgressText.value = ''
+    dashProgressFile.value = null
+    notice.value = `Submitted progress & proof for "${task.task_description}".`
+    await fetchWfhToday()
+  } catch (err) {
+    dashProgressError.value = employeeWfhError(err, 'Unable to submit task progress.')
+  } finally {
+    dashProgressSaving.value = false
   }
 }
 
-const openWfhTimeOutModal = () => {
-  wfhActionError.value = ''
-  wfhProofModalOpen.value = true
-}
+const wfhActivityActionLabel = computed(() => {
+  const status = wfhToday.value?.tracker?.status
+  const supApproved = wfhToday.value?.tracker?.supervisor_status === 'approved'
+  const { total, done, allDone } = wfhTodayProgressStats.value
 
-const handleWfhTimeOutSubmit = async (payload: { images: File[]; document: File | null }) => {
-  wfhActionError.value = ''
-  const res = await timeOutWfh(payload)
-  if (res.success) {
-    wfhProofModalOpen.value = false
-    notice.value = res.message
-  } else {
-    wfhActionError.value = res.message
+  if (status === 'accepted' || (status === 'submitted' && supApproved)) {
+    if (total > 0 && !allDone) {
+      return `View Full Activity Log (${done}/${total} Done)`
+    }
+    return 'Go to Work From Home · View Activity Log'
   }
-}
+  if (status === 'submitted') return 'Go to Work From Home · View Submitted Log'
+  if (status === 'returned') return 'Go to Work From Home · Revise Activity Log'
+  if (status === 'voided') return 'Go to Work From Home · View Voided Log'
+  if (status === 'draft') return 'Go to Work From Home · Continue Draft'
+  return 'Go to Work From Home · Fill Out Activity Log'
+})
 // Payslips, Loans and Profile have their own pages (pages/employee/payslips|loans|profile)
 const titles: Record<string, string> = { dashboard: 'Dashboard' }
 const leaveCredit = (name: string) => {
@@ -191,22 +272,30 @@ onMounted(() => {
             :class="
               wfhToday?.tracker?.status === 'accepted' || currentPunch?.timeOut
                 ? 'blue'
-                : (wfhToday?.time_log?.time_in || currentPunch?.timeIn)
+                : wfhToday?.tracker?.status === 'submitted'
                   ? 'green'
-                  : wfhToday?.has_approved_wfh
-                    ? 'purple'
-                    : 'orange'
+                  : wfhToday?.tracker?.status === 'returned' || wfhToday?.tracker?.status === 'voided'
+                    ? 'orange'
+                    : wfhToday?.has_approved_wfh
+                      ? 'purple'
+                      : currentPunch?.timeIn
+                        ? 'green'
+                        : 'orange'
             "
           >
             {{
               wfhToday?.has_approved_wfh
                 ? (wfhToday?.tracker?.status === 'accepted'
                   ? 'WFH Verified'
-                  : wfhToday?.time_log?.time_out
-                    ? 'WFH Timed Out · Pending Verification'
-                    : wfhToday?.time_log?.time_in
-                      ? 'WFH Timed In'
-                      : 'Approved WFH Today')
+                  : wfhToday?.tracker?.status === 'submitted'
+                    ? 'Activity Log Submitted'
+                    : wfhToday?.tracker?.status === 'returned'
+                      ? 'Activity Log Returned'
+                      : wfhToday?.tracker?.status === 'voided'
+                        ? 'Activity Log Voided'
+                        : wfhToday?.tracker?.status === 'draft'
+                          ? 'Activity Log Draft'
+                          : 'Approved WFH Today')
                 : (currentPunch?.status || 'No record')
             }}
           </span>
@@ -217,7 +306,7 @@ onMounted(() => {
           <small>{{ now.toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric' }) }}</small>
         </div>
 
-        <!-- Approved WFH Banner & Time In / Time Out Controls -->
+        <!-- Approved WFH Daily Activity Log Card (Task-Based Attendance, replaces Time In / Time Out) -->
         <div v-if="wfhToday?.has_approved_wfh" class="wfh-attendance-box">
           <div class="wfh-banner-row">
             <div class="wfh-banner-info">
@@ -230,75 +319,124 @@ onMounted(() => {
             <NuxtLink to="/employee/requests/work-from-home" class="wfh-banner-link">View Request →</NuxtLink>
           </div>
 
-          <p v-if="wfhActionError" class="wfh-action-error" role="alert">{{ wfhActionError }}</p>
-
-          <!-- Step 1: Time In Button -->
-          <div v-if="!wfhToday.time_log?.time_in" class="wfh-punch-actions">
-            <button
-              type="button"
-              class="wfh-btn wfh-btn-timein"
-              :disabled="isWfhActionLoading"
-              @click="handleWfhTimeIn"
-            >
-              <LogIn :size="17" />
-              <span>{{ isWfhActionLoading ? 'Recording Time In…' : 'Time In (Work From Home)' }}</span>
-            </button>
-            <small class="wfh-punch-hint">Click Time In to start your approved Work From Home shift today.</small>
-          </div>
-
-          <!-- Step 2: Time Out + Attach Live Proof of Work -->
-          <div v-else-if="!wfhToday.time_log?.time_out" class="wfh-punch-actions">
-            <button
-              type="button"
-              class="wfh-btn wfh-btn-timeout"
-              :disabled="isWfhActionLoading"
-              @click="openWfhTimeOutModal"
-            >
-              <Camera :size="17" />
-              <span>Time Out &amp; Picture Proof of Work</span>
-            </button>
-            <small class="wfh-punch-hint">
-              Timing out requires taking a live photo or attaching your Proof of Work images for Admin verification.
-            </small>
-          </div>
-
-          <!-- Step 3: Completed Time Out & Proof of Work Status -->
-          <div v-else class="wfh-completed-box">
-            <div class="wfh-completed-status" :class="wfhToday.tracker?.status || 'submitted'">
+          <div class="wfh-completed-box">
+            <div class="wfh-completed-status" :class="wfhToday.tracker?.status || 'draft'">
               <CheckCircle2 :size="15" />
               <span v-if="wfhToday.tracker?.status === 'accepted'">
-                Verified by Admin · Counted as Complete Attendance
+                <template v-if="wfhTodayProgressStats.total > 0 && !wfhTodayProgressStats.allDone">
+                  Attendance Posted ({{ ((wfhToday.tracker?.total_worked_minutes || 0) / 60).toFixed(1) }} hrs) · Action Required: Submit Progress &amp; Proof for each task ({{ wfhTodayProgressStats.done }}/{{ wfhTodayProgressStats.total }})
+                </template>
+                <template v-else>
+                  Verified &amp; Attendance Posted ({{ ((wfhToday.tracker?.total_worked_minutes || 0) / 60).toFixed(1) }} hrs) · All Task Progress &amp; Proofs Submitted
+                </template>
+              </span>
+              <span v-else-if="wfhToday.tracker?.status === 'submitted'">
+                Daily Activity Log submitted · Awaiting {{ wfhToday.tracker?.supervisor_status === 'approved' ? 'HR final verification' : 'Supervisor ("Noted by") & HR verification' }}
               </span>
               <span v-else-if="wfhToday.tracker?.status === 'returned'">
-                Proof of Work Returned by Admin: {{ wfhToday.tracker?.remarks || 'Please resubmit.' }}
+                Returned for Revision: {{ wfhToday.tracker?.supervisor_remarks || wfhToday.tracker?.remarks || 'Please revise and resubmit.' }}
+              </span>
+              <span v-else-if="wfhToday.tracker?.status === 'voided'">
+                Voided: Missed the 6:30 PM same-day submission cutoff.
               </span>
               <span v-else>
-                Timed Out · Proof of Work submitted and awaiting Admin verification
+                Task-Based Attendance: Submit your WFH Daily Activity Log (APS.HRA.FL.079) before 6:30 PM today.
               </span>
             </div>
 
-            <div v-if="wfhToday.tracker?.images?.length" class="wfh-submitted-thumbs">
-              <button
-                v-for="img in wfhToday.tracker.images"
-                :key="img.id || img.path"
-                type="button"
-                class="wfh-mini-thumb"
-                title="Click to enlarge proof of work"
-                @click="wfhPreviewImg = img"
-              >
-                <img :src="img.url" :alt="img.name" />
-              </button>
+            <!-- Direct Sequential Task Progress Widget on Dashboard (1 task at a time, auto-advances on submit) -->
+            <div v-if="canSubmitDashboardProgress && wfhTodayTasks.length" class="wfh-dash-progress-box">
+              <div class="wfh-dash-progress-head">
+                <div>
+                  <strong>Daily Task Progress</strong>
+                  <small v-if="activeDashboardTask">
+                    {{ activeDashboardTaskIndex + 1 === wfhTodayTasks.length
+                      ? 'Final task — submit progress & proof to finish'
+                      : `Complete Task #${activeDashboardTaskIndex + 1} to unlock the next task` }}
+                  </small>
+                  <small v-else style="color:#34d399;">All tasks completed with proof!</small>
+                </div>
+                <span class="wfh-dash-count-pill">
+                  {{ wfhTodayProgressStats.done }} / {{ wfhTodayProgressStats.total }} Done
+                </span>
+              </div>
+
+              <!-- Sleek Progress Bar -->
+              <div class="wfh-dash-bar-track">
+                <div
+                  class="wfh-dash-bar-fill"
+                  :style="{ width: `${wfhTodayProgressStats.total ? Math.round((wfhTodayProgressStats.done / wfhTodayProgressStats.total) * 100) : 0}%` }"
+                />
+              </div>
+
+              <!-- Completed Tasks Compact List -->
+              <div v-if="completedDashboardTasks.length" class="wfh-dash-done-list">
+                <div v-for="doneTask in completedDashboardTasks" :key="doneTask.id" class="wfh-dash-done-item">
+                  <CheckCircle2 :size="14" class="done-icon" />
+                  <div class="done-body">
+                    <strong class="done-name">{{ doneTask.task_description }}</strong>
+                    <span class="done-time">{{ formatWfhTime12(doneTask.start_time) }} – {{ formatWfhTime12(doneTask.end_time) }}</span>
+                  </div>
+                  <span class="done-stamp">{{ doneTask.progress_updated_at ? formatTime(doneTask.progress_updated_at) : 'Done' }}</span>
+                </div>
+              </div>
+
+              <!-- ONLY the Current Active Task Form -->
+              <div v-if="activeDashboardTask" class="wfh-dash-active-task">
+                <div class="wfh-dash-task-meta">
+                  <span class="wfh-dash-step-pill">Task {{ activeDashboardTaskIndex + 1 }} of {{ wfhTodayTasks.length }}</span>
+                  <span class="wfh-dash-task-time">{{ formatWfhTime12(activeDashboardTask.start_time) }} – {{ formatWfhTime12(activeDashboardTask.end_time) }}</span>
+                </div>
+                <p class="wfh-dash-task-title">{{ activeDashboardTask.task_description }}</p>
+
+                <input
+                  v-model="dashProgressText"
+                  type="text"
+                  class="wfh-dash-input"
+                  :disabled="dashProgressSaving"
+                  placeholder="Enter progress or deliverable…"
+                />
+
+                <div class="wfh-dash-task-controls">
+                  <label class="wfh-dash-upload-btn" :class="{ 'has-file': Boolean(dashProgressFile) }">
+                    <Upload :size="15" />
+                    <span>{{ dashProgressFile ? dashProgressFile.name : 'Attach Proof (Image / PDF)' }}</span>
+                    <input type="file" accept="image/*,.pdf" hidden @change="onDashProofPicked" />
+                  </label>
+
+                  <button
+                    v-if="dashProgressFile"
+                    type="button"
+                    class="wfh-dash-clear-file"
+                    title="Remove selected proof"
+                    @click="dashProgressFile = null"
+                  >
+                    <X :size="14" />
+                  </button>
+
+                  <button
+                    type="button"
+                    class="wfh-dash-submit-btn"
+                    :disabled="dashProgressSaving"
+                    @click="submitDashboardTaskProgress"
+                  >
+                    <Send :size="15" />
+                    <span>{{ dashProgressSaving ? 'Submitting…' : `Submit Task ${activeDashboardTaskIndex + 1}` }}</span>
+                  </button>
+                </div>
+
+                <p v-if="dashProgressError" class="wfh-dash-error" role="alert">{{ dashProgressError }}</p>
+              </div>
             </div>
 
-            <button
-              v-if="wfhToday.tracker?.status !== 'accepted'"
-              type="button"
-              class="wfh-btn-resubmit"
-              @click="openWfhTimeOutModal"
+            <NuxtLink
+              to="/employee/requests/work-from-home"
+              class="wfh-dash-secondary-link"
             >
-              <Camera :size="14" />
-              <span>{{ wfhToday.tracker?.status === 'returned' ? 'Resubmit Live Proof of Work' : 'Add / Update Proof of Work Photos' }}</span>
-            </button>
+              <FileText :size="15" />
+              <span>{{ wfhActivityActionLabel }}</span>
+              <ArrowUpRight :size="14" />
+            </NuxtLink>
           </div>
         </div>
 
@@ -456,17 +594,6 @@ onMounted(() => {
         </div>
       </template>
     </dialog>
-
-    <!-- WFH Time Out & Live Proof of Work Camera Modal -->
-    <EmployeeWfhProofModal
-      v-model="wfhProofModalOpen"
-      :title="wfhToday?.time_log?.time_out ? 'Update WFH Proof of Work' : 'WFH Time Out & Picture Proof of Work'"
-      :subtitle="`${wfhToday?.wfh?.request_no || 'Approved WFH'} · Take a live photo or attach your Proof of Work images to complete Time Out.`"
-      :submit-label="wfhToday?.time_log?.time_out ? 'Submit Updated Proof of Work' : 'Submit Proof of Work & Time Out'"
-      :saving="isWfhActionLoading"
-      :error-message="wfhActionError"
-      @submit="handleWfhTimeOutSubmit"
-    />
 
     <!-- Employee WFH Full-Screen Image Lightbox -->
     <Teleport to="body">
@@ -1059,10 +1186,298 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--p
   cursor: pointer;
 }
 
+.wfh-dash-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.42);
+}
+
+.wfh-dash-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.wfh-dash-progress-head strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.wfh-dash-progress-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.wfh-dash-count-pill {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.wfh-dash-bar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.wfh-dash-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6, #10b981);
+  transition: width 0.25s ease;
+}
+
+.wfh-dash-done-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wfh-dash-done-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.1);
+  color: #34d399;
+  font-size: 12px;
+}
+
+.wfh-dash-done-item .done-icon {
+  flex-shrink: 0;
+}
+
+.wfh-dash-done-item .done-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wfh-dash-done-item .done-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wfh-dash-done-item .done-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #6ee7b7;
+}
+
+.wfh-dash-done-item .done-stamp {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.wfh-dash-active-task {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.wfh-dash-task-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wfh-dash-step-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.wfh-dash-task-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: #93c5fd;
+  font-weight: 600;
+}
+
+.wfh-dash-task-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.wfh-dash-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 42px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 13.5px;
+}
+
+.wfh-dash-task-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wfh-dash-upload-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px dashed rgba(96, 165, 250, 0.5);
+  background: rgba(59, 130, 246, 0.07);
+  color: #93c5fd;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wfh-dash-upload-btn.has-file {
+  border-style: solid;
+  border-color: rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+}
+
+.wfh-dash-upload-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wfh-dash-clear-file {
+  flex-shrink: 0;
+  width: 38px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.wfh-dash-submit-btn {
+  flex-shrink: 0;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: none;
+  background: #2563eb;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wfh-dash-submit-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.wfh-dash-error {
+  margin: 0;
+  font-size: 12px;
+  color: #f87171;
+}
+
+.wfh-dash-secondary-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.wfh-dash-secondary-link:hover {
+  border-color: var(--primary);
+  color: #93c5fd;
+}
+
 @media (max-width: 850px) {
   .wfh-attendance-box {
-    margin: 0 12px 10px;
-    padding: 11px 12px;
+    margin: 0 10px 10px;
+    padding: 10px;
+  }
+
+  .wfh-dash-progress-box {
+    padding: 10px;
+  }
+
+  .wfh-dash-active-task {
+    padding: 10px;
+  }
+
+  .wfh-dash-input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .wfh-dash-task-controls {
+    flex-wrap: wrap;
+  }
+
+  .wfh-dash-upload-btn {
+    min-height: 44px;
+  }
+
+  .wfh-dash-submit-btn {
+    width: 100%;
+    min-height: 44px;
   }
 }
 

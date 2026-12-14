@@ -115,7 +115,7 @@ const count = (value: string) => records.value.filter(r => r.status === value).l
 const stats = computed(() => [
   { label: 'Total Requests', value: records.value.length, description: 'All filed requests', icon: FileText, tone: 'blue' as const },
   { label: 'Pending', value: count('pending'), description: 'Awaiting HR decision', icon: CalendarDays, tone: 'orange' as const },
-  { label: 'Approved', value: count('approved'), description: 'Moved to document review', icon: ShieldCheck, tone: 'green' as const },
+  { label: 'Approved', value: count('approved'), description: 'Moved to activity log review', icon: ShieldCheck, tone: 'green' as const },
   { label: 'Rejected', value: count('rejected'), description: 'Declined requests', icon: X, tone: 'red' as const },
 ])
 
@@ -134,7 +134,7 @@ const menuItems = (record: WfhRequestRecord): WfhMenuItem[] => [
       ]
     : []),
   ...(record.status === 'approved'
-    ? [{ key: 'documents', label: 'Open Document Review', icon: ClipboardList }]
+    ? [{ key: 'documents', label: 'Open Activity Log Review', icon: ClipboardList }]
     : []),
   { key: 'history', label: 'View History', icon: History, dividerBefore: true },
   ...(['pending', 'approved'].includes(record.status) ? [{ key: 'cancel', label: 'Cancel WFH', icon: Ban, danger: true, dividerBefore: true }] : []),
@@ -208,7 +208,7 @@ const exportCsv = () => {
   <section class="wfh-page">
     <PageHeader
       title="WFH Requests"
-      description="File and decide employee work-from-home requests. Approved requests move to WFH Document Review."
+      description="File and decide employee work-from-home requests. Approved requests move to WFH Activity Log Review."
     >
       <button type="button" class="btn ghost" :disabled="loading" @click="load"><RefreshCw :size="15" /> Refresh</button>
       <button type="button" class="btn ghost" :disabled="!filtered.length" @click="exportCsv"><Download :size="15" /> Export</button>

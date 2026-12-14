@@ -14,7 +14,7 @@ import {
   Camera,
 } from 'lucide-vue-next'
 import EmployeeLeaveDateCalendar from '~/components/employee/EmployeeLeaveDateCalendar.vue'
-import EmployeeWfhProofModal from '~/components/employee/EmployeeWfhProofModal.vue'
+import WfhActivityLogModal from '~/components/employee/work-from-home/WfhActivityLogModal.vue'
 import WorkFromHomeTable from '~/components/employee/work-from-home/WorkFromHomeTable.vue'
 import { employeeWfhError, useWorkFromHome } from '~/composables/employee/work-from-home/useWorkFromHome'
 import type {
@@ -35,18 +35,17 @@ const selected = ref<WfhRequest | null>(null)
 const detailShowCalendar = ref(false)
 const detailShowBreakdown = ref(true)
 
-// Employee daily proof-of-work attachment state
+// Employee Daily Activity Log state (APS.HRA.FL.079)
 const DAY_STATUS_LABELS: Record<string, string> = {
   not_submitted: 'Not Submitted',
-  draft: 'Draft',
-  submitted: 'Submitted (Pending Verification)',
-  accepted: 'Verified (Attendance Recorded)',
+  draft: 'Draft Saved',
+  submitted: 'Submitted (Awaiting Review)',
+  accepted: 'Verified (Attendance Posted)',
   returned: 'Returned (Resubmit)',
+  voided: 'Voided (Missed 6:30 PM Cutoff)',
 }
 
-const activeUploadDate = ref<string | null>(null)
-const uploadSaving = ref(false)
-const uploadError = ref('')
+const activeActivityDate = ref<string | null>(null)
 const previewAttachment = ref<{ file: WfhFileItem; date: string } | null>(null)
 
 const formatDate = (dateStr?: string | null) => {
@@ -81,55 +80,62 @@ const formatPeriod = (start?: string, end?: string) => {
 
 const openDetail = (record: WfhRequest) => {
   detailShowCalendar.value = false
-  detailShowBreakdown.value = true
-  activeUploadDate.value = null
-  uploadError.value = ''
+  detailShowBreakdown.value = typeof window !== 'undefined' ? window.innerWidth >= 640 : true
+  activeActivityDate.value = null
   previewAttachment.value = null
   selected.value = record
 }
 
-const proofModalOpen = computed({
-  get: () => activeUploadDate.value !== null,
+const activityModalOpen = computed({
+  get: () => activeActivityDate.value !== null,
   set: (val: boolean) => {
     if (!val) {
-      activeUploadDate.value = null
-      uploadError.value = ''
+      activeActivityDate.value = null
     }
   },
 })
 
-const startDayUpload = (date: string) => {
-  activeUploadDate.value = date
-  uploadError.value = ''
+const openActivityLog = (date: string) => {
+  activeActivityDate.value = date
 }
 
-// Files come from EmployeeWfhProofModal (it validates type, size and count)
-const submitDayModalUpload = async (payload: { images: File[]; document: File | null }) => {
-  const request = selected.value
-  const date = activeUploadDate.value
-  if (!request || !date) return
-
-  if (!payload.images.length && !payload.document) {
-    uploadError.value = 'Attach at least one image or a supporting document.'
-    return
-  }
-
-  uploadSaving.value = true
-  uploadError.value = ''
-
-  try {
-    await api.attachDayProof(request.id, { date_attendance: date, ...payload })
-
-    activeUploadDate.value = null
-    success('Proof of Work Submitted', 'Your attachments have been submitted for Admin attendance verification.')
-    await load()
-    const refreshed = records.value.find(r => r.id === request.id)
+const handleActivityLogSaved = async () => {
+  const currentId = selected.value?.id
+  await load()
+  if (currentId) {
+    const refreshed = records.value.find(r => r.id === currentId)
     if (refreshed) selected.value = refreshed
-  } catch (problem) {
-    uploadError.value = employeeWfhError(problem, 'Unable to upload proof of work.')
-  } finally {
-    uploadSaving.value = false
   }
+}
+
+const dayTaskProgress = (day: NonNullable<WfhRequest['days']>[number]) => {
+  const tasks = (day.entries ?? []).filter(e => e.task_description?.trim())
+  const done = tasks.filter(e => e.remarks_output?.trim() && e.progress_proof).length
+  return { total: tasks.length, done, allDone: tasks.length > 0 && done === tasks.length }
+}
+
+const dayStatusLabel = (day: NonNullable<WfhRequest['days']>[number]) => {
+  if (day.status === 'submitted') {
+    if (day.supervisor_status === 'approved') {
+      const { total, done, allDone } = dayTaskProgress(day)
+      if (total > 0 && !allDone) return `Tasks Approved · Submit Progress (${done}/${total})`
+      return 'Progress Submitted · Awaiting HR Final'
+    }
+    return 'For Task Approval'
+  }
+  return DAY_STATUS_LABELS[day.status] ?? day.status
+}
+
+const dayActionLabel = (day: NonNullable<WfhRequest['days']>[number]) => {
+  if (day.status === 'submitted' && day.supervisor_status === 'approved') {
+    const { total, done, allDone } = dayTaskProgress(day)
+    if (total > 0 && !allDone) return `Submit Progress & Proof (${done}/${total})`
+    return 'View Activity Log'
+  }
+  if (day.status === 'accepted' || day.status === 'submitted' || day.status === 'voided') return 'View Activity Log'
+  if (day.status === 'returned') return 'Revise & Resubmit'
+  if (day.status === 'draft') return 'Continue Draft'
+  return 'Fill Out Activity Log'
 }
 
 // Work schedule: fallback schedule name/code in the details dialog
@@ -323,27 +329,33 @@ const editRequest = (record: WfhRequest) =>
             </div>
           </div>
 
-          <!-- Daily Proof of Work (Attach for Attendance) -->
+          <!-- Daily Activity Log (APS.HRA.FL.079 — Task-Based Attendance) -->
           <div v-if="selected.status === 'approved' && selected.days?.length" class="pow-section">
             <div class="pow-section-head">
               <div>
                 <div class="pow-section-title">
-                  <Paperclip :size="15" />
-                  <span>Daily Proof of Work (Attendance Verification)</span>
+                  <FileText :size="15" />
+                  <span>Daily Activity Logs (APS.HRA.FL.079 · Task-Based Attendance)</span>
                 </div>
                 <p class="pow-section-subtitle">
-                  Time In on your approved WFH day from the Dashboard, then Time Out with a live photo of your Proof of Work. Once verified by Admin, each day is counted as complete attendance.
+                  Add your WFH tasks and submit before your <strong>scheduled Time Out</strong>. Once approved, submit Progress &amp; Proof per task for final HR attendance verification.
                 </p>
               </div>
               <div v-if="selected.counts" class="pow-progress-pills">
                 <span class="pow-pill verified">
                   <CheckCircle2 :size="12" /> {{ selected.counts.accepted }}/{{ selected.counts.expected }} Verified
                 </span>
-                <span v-if="selected.counts.submitted > 0" class="pow-pill pending">
-                  {{ selected.counts.submitted }} Pending
+                <span v-if="(selected.counts.awaiting_supervisor ?? 0) > 0" class="pow-pill pending">
+                  {{ selected.counts.awaiting_supervisor }} For Approval
+                </span>
+                <span v-if="(selected.counts.awaiting_hr ?? 0) > 0" class="pow-pill verified">
+                  {{ selected.counts.awaiting_hr }} Tasks Approved
                 </span>
                 <span v-if="selected.counts.returned > 0" class="pow-pill returned">
                   {{ selected.counts.returned }} Returned
+                </span>
+                <span v-if="(selected.counts.voided ?? 0) > 0" class="pow-pill returned">
+                  {{ selected.counts.voided }} Voided
                 </span>
               </div>
             </div>
@@ -376,26 +388,29 @@ const editRequest = (record: WfhRequest) =>
                     </span>
                   </div>
                   <div class="pow-day-actions">
-                    <span class="pow-status-badge" :class="day.status">
+                    <span class="pow-status-badge" :class="day.status === 'submitted' && day.supervisor_status === 'approved' ? 'accepted' : day.status">
                       <span class="pow-status-dot" />
-                      {{ DAY_STATUS_LABELS[day.status] ?? day.status }}
+                      {{ dayStatusLabel(day) }}
                     </span>
                     <button
-                      v-if="day.status !== 'accepted' && (day.images.length || day.document)"
                       type="button"
                       class="pow-attach-btn"
-                      @click="startDayUpload(day.date)"
+                      @click="openActivityLog(day.date)"
                     >
-                      <Camera :size="13" />
-                      <span>
-                        {{ day.status === 'returned' ? 'Resubmit Proof' : 'Update Proof' }}
-                      </span>
+                      <FileText :size="13" />
+                      <span>{{ dayActionLabel(day) }}</span>
                     </button>
                   </div>
                 </div>
 
-                <p v-if="day.status !== 'accepted' && !day.images.length && !day.document" class="pow-day-meta">
-                  Proof of Work is attached when you Time Out from the Dashboard on this day.
+                <p v-if="(day.total_worked_minutes ?? 0) > 0" class="pow-day-meta">
+                  Logged work: <strong>{{ ((day.total_worked_minutes ?? 0) / 60).toFixed(1) }} hrs</strong>
+                  <template v-if="day.supervisor_status === 'approved'">
+                    · Noted by {{ day.supervisor_approved_by || 'Supervisor' }}
+                  </template>
+                </p>
+                <p v-else-if="day.status === 'not_submitted'" class="pow-day-meta">
+                  Complete and submit your Daily Activity Log before 6:30 PM on this WFH date.
                 </p>
 
                 <!-- Uploaded Files Display -->
@@ -441,14 +456,11 @@ const editRequest = (record: WfhRequest) =>
             </div>
           </div>
 
-          <EmployeeWfhProofModal
-            v-model="proofModalOpen"
-            :title="`Attach Proof of Work · ${formatDateWithWeekday(activeUploadDate)}`"
-            :subtitle="`${selected.request_no} · Take a live photo or attach your Proof of Work images for Admin verification.`"
-            submit-label="Submit Proof of Work"
-            :saving="uploadSaving"
-            :error-message="uploadError"
-            @submit="submitDayModalUpload"
+          <WfhActivityLogModal
+            v-model:open="activityModalOpen"
+            :request-id="selected?.id ?? null"
+            :date="activeActivityDate"
+            @saved="handleActivityLogSaved"
           />
 
           <!-- Reason Box -->
@@ -658,6 +670,21 @@ a.primary {
   border-radius: 16px;
   padding: 24px 26px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+}
+
+.dialog::-webkit-scrollbar {
+  width: 6px;
+}
+
+.dialog::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dialog::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
 }
 
 .breakdown-chips-grid {
@@ -1311,13 +1338,135 @@ a.primary {
   .pow-upload-grid {
     grid-template-columns: 1fr;
   }
-  .detail-info-grid {
-    grid-template-columns: 1fr;
+
+  .overlay {
+    padding: 0;
+    align-items: flex-end;
   }
-  .detail-modal-head,
+
+  .dialog,
+  .detail-dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: 94dvh;
+    border-radius: 18px 18px 0 0;
+    border-bottom: none;
+    padding: 0;
+  }
+
+  .detail-modal-head {
+    padding: 14px 16px 12px;
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .detail-modal-head h2 {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  .detail-head-actions {
+    flex-shrink: 0;
+    gap: 6px;
+  }
+
   .detail-modal-body {
-    padding: 14px;
+    padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+    gap: 12px;
   }
+
+  /* Compact 2-column grid for metadata so Activity Logs stay visible without endless scrolling */
+  .detail-info-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .detail-info-card {
+    padding: 9px 10px;
+    border-radius: 9px;
+  }
+
+  .detail-card-label {
+    font-size: 10px;
+  }
+
+  .detail-info-card strong {
+    font-size: 12.5px;
+    word-break: break-word;
+  }
+
+  .detail-schedule-section {
+    padding: 11px 12px;
+  }
+
+  .detail-schedule-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .detail-schedule-toggles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .detail-toggle-btn {
+    justify-content: center;
+    min-height: 36px;
+  }
+
+  .breakdown-chips-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pow-section {
+    padding: 12px;
+  }
+
+  .pow-section-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .pow-day-card {
+    padding: 11px 12px;
+  }
+
+  .pow-day-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .pow-day-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .pow-status-badge {
+    align-self: flex-start;
+  }
+
+  .pow-attach-btn {
+    width: 100%;
+    min-height: 42px;
+    justify-content: center;
+    font-size: 12.5px;
+  }
+
+  .dialog-actions {
+    flex-direction: column-reverse;
+    gap: 8px;
+  }
+
+  .dialog-actions button {
+    width: 100%;
+    min-height: 44px;
+  }
+
   h1 {
     font-size: 22px;
     line-height: 1.3;
@@ -1332,13 +1481,6 @@ a.primary {
     align-items: flex-start;
     gap: 14px;
     padding: 14px;
-  }
-  .overlay {
-    padding: 10px;
-  }
-  .dialog {
-    padding: 16px;
-    max-height: calc(100dvh - 20px);
   }
 }
 </style>

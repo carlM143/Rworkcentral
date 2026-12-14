@@ -13,6 +13,19 @@ export type WfhDayStatus =
   | 'submitted'
   | 'accepted'
   | 'returned'
+  | 'voided'
+
+export interface WfhActivityLogEntry {
+  id?: number
+  start_time: string
+  end_time: string
+  task_description: string
+  remarks_output: string | null
+  progress_updated_at?: string | null
+  progress_proof?: WfhFile | null
+  duration_minutes: number
+  sort_order?: number
+}
 
 export type WfhDocumentStatus =
   | 'cancelled'
@@ -23,9 +36,23 @@ export type WfhDocumentStatus =
 
 export interface WfhDay {
   date: string
+  schedule_time?: string | null
+  shift_start?: string | null
+  shift_end?: string | null
   tracker_id: number | null
   status: WfhDayStatus
   remarks: string | null
+  end_of_day_summary?: string | null
+  employee_certified?: boolean
+  certified_at?: string | null
+  supervisor_status?: 'pending' | 'approved' | 'returned' | string
+  supervisor_approved_by?: string | null
+  supervisor_reviewed_at?: string | null
+  supervisor_remarks?: string | null
+  total_worked_minutes?: number
+  entries_edited_by?: string | null
+  entries_edited_at?: string | null
+  entries?: WfhActivityLogEntry[]
   submitted_at: string | null
   reviewed_at: string | null
   reviewed_by: string | null
@@ -55,18 +82,60 @@ export interface WfhDocumentRecord {
   approved_by: string | null
   approved_at: string | null
   has_schedule: boolean
+  has_department_approvers?: boolean
   has_data?: boolean
   document_status: WfhDocumentStatus
   counts: {
     expected: number
     not_submitted: number
     submitted: number
+    awaiting_supervisor?: number
+    awaiting_hr?: number
     accepted: number
     returned: number
+    voided?: number
     attachments: number
+    entries?: number
     time_logs?: number
   }
   days?: WfhDay[]
+}
+
+export interface WfhProgressRecord {
+  wfh_id: number
+  request_no: string
+  supervisor_name: string
+  employee: {
+    id: number | null
+    emp_id: string | number | null
+    name: string
+    department: string | null
+    position: string | null
+    work_schedule: string | null
+  }
+  date: string
+  schedule_time: string | null
+  tracker_id: number | null
+  status: WfhDayStatus
+  supervisor_status: string
+  supervisor_approved_by: string | null
+  supervisor_reviewed_at: string | null
+  supervisor_remarks: string | null
+  reviewed_by: string | null
+  reviewed_at: string | null
+  remarks: string | null
+  entries_edited_by: string | null
+  entries_edited_at: string | null
+  end_of_day_summary: string | null
+  employee_certified: boolean
+  certified_at: string | null
+  submitted_at: string | null
+  total_worked_minutes: number
+  tasks_total: number
+  tasks_with_progress: number
+  tasks_with_proof: number
+  last_progress_at: string | null
+  entries: WfhActivityLogEntry[]
 }
 
 interface ApiResponse<T> {
@@ -84,6 +153,12 @@ export const useWfhDocumentApi = () => {
 
   const list = () =>
     $api<ApiResponse<WfhDocumentRecord[]>>('/admin/wfh-documents', {
+      method: 'GET',
+      headers: headers(),
+    })
+
+  const progress = () =>
+    $api<ApiResponse<WfhProgressRecord[]>>('/admin/wfh-progress', {
       method: 'GET',
       headers: headers(),
     })
@@ -110,10 +185,34 @@ export const useWfhDocumentApi = () => {
     })
   }
 
-  const accept = (trackerId: number, remarks?: string) =>
-    $api<ApiResponse<WfhDocumentRecord>>(`/admin/wfh-trackers/${trackerId}/accept`, {
+  const updateEntries = (
+    trackerId: number,
+    entries: Array<{ id?: number, start_time: string, end_time: string, task_description: string }>,
+  ) =>
+    $api<ApiResponse<WfhDocumentRecord>>(`/admin/wfh-trackers/${trackerId}/entries`, {
+      method: 'PUT',
+      body: { entries },
+      headers: headers(),
+    })
+
+  const supervisorApprove = (trackerId: number, remarks?: string) =>
+    $api<ApiResponse<WfhDocumentRecord>>(`/admin/wfh-trackers/${trackerId}/supervisor-approve`, {
       method: 'PATCH',
       body: { remarks: remarks || null },
+      headers: headers(),
+    })
+
+  const supervisorReturn = (trackerId: number, remarks: string) =>
+    $api<ApiResponse<WfhDocumentRecord>>(`/admin/wfh-trackers/${trackerId}/supervisor-return`, {
+      method: 'PATCH',
+      body: { remarks },
+      headers: headers(),
+    })
+
+  const accept = (trackerId: number, remarks?: string, overrideSupervisor = false) =>
+    $api<ApiResponse<WfhDocumentRecord>>(`/admin/wfh-trackers/${trackerId}/accept`, {
+      method: 'PATCH',
+      body: { remarks: remarks || null, override_supervisor: overrideSupervisor },
       headers: headers(),
     })
 
@@ -137,7 +236,19 @@ export const useWfhDocumentApi = () => {
       headers: headers(),
     })
 
-  return { list, show, attach, accept, returnDay, cancel, remove }
+  return {
+    list,
+    progress,
+    show,
+    attach,
+    updateEntries,
+    supervisorApprove,
+    supervisorReturn,
+    accept,
+    returnDay,
+    cancel,
+    remove,
+  }
 }
 
 /** Readable message from a Laravel error response. */

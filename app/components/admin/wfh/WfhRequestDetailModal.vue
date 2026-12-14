@@ -316,7 +316,7 @@ const openDocuments = () => navigateTo('/admin/wfh/documents')
           <button class="btn approve" :disabled="awaitingDepartment" :title="awaitingDepartment ? 'Department approval must be completed or skipped first' : ''" @click="startDecision('approve')"><Check :size="15" /> Approve</button>
         </template>
         <button v-else-if="record.status === 'approved'" class="btn primary" @click="openDocuments">
-          <ClipboardList :size="15" /> Open Document Review
+          <ClipboardList :size="15" /> Open Activity Log Review
         </button>
         <button v-else class="btn ghost" @click="emit('close')">Close</button>
       </div>
@@ -330,7 +330,7 @@ const openDocuments = () => navigateTo('/admin/wfh/documents')
         <template v-if="action === 'approve'">
           {{ isPendingDepartmentApprover
             ? ' This records your department approval. Once all department approvers approve, it will move to HR for final approval.'
-            : ' Once approved, the request appears in WFH Document Review for daily proof of work.' }}
+            : ' Once approved, the request appears in WFH Activity Log Review for daily task approval.' }}
         </template>
       </div>
 

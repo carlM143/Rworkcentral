@@ -183,8 +183,9 @@ const reportLog = (log: TimeLogRecord) => {
 
         <p v-if="wfhToday?.has_approved_wfh" class="wfh-note">
           <House :size="14" />
-          <span>You have an approved Work From Home day today. Time in and out from the
-            <NuxtLink to="/employee">Dashboard</NuxtLink>.</span>
+          <span>You have an approved Work From Home day today. Attendance is posted from your verified
+            <NuxtLink to="/employee/requests/work-from-home">Daily Activity Log</NuxtLink> (track task progress on the
+            <NuxtLink to="/employee">Dashboard</NuxtLink>).</span>
         </p>
         <p v-else class="footnote">Regular on-site attendance is recorded by the biometric device or QR scan.</p>
       </article>
