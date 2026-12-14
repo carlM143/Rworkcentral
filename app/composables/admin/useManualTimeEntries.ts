@@ -10,6 +10,7 @@ interface ManualTimeApiRecord {
   employee_id: number
   employee_number: string | null
   employee_name: string | null
+  department?: string | null
   work_date: string
   time_in: string | null
   time_out: string | null
@@ -33,6 +34,19 @@ interface ApiResponse<T> {
   data: T
 }
 
+interface ManualTimeListResponse extends ApiResponse<ManualTimeApiRecord[]> {
+  meta?: { current_page: number, last_page: number, per_page: number, total: number, from: number, to: number }
+  stats?: { today: number, total: number, incomplete: number }
+  departments?: string[]
+}
+
+// Entry filter: label shown → value sent to the API
+const ENTRY_FILTERS: Record<string, string> = {
+  'Time In & Out': 'complete',
+  'Time In only': 'in_only',
+  'Time Out only': 'out_only',
+}
+
 export interface SaveManualAttendancePayload {
   employee_id: number
   work_date: string
@@ -43,7 +57,6 @@ export interface SaveManualAttendancePayload {
 
 export const useManualTimeEntries = () => {
   const { $api } = useNuxtApp()
-  const { employees } = useEmployees()
 
   const entries = useState<ManualTimeEntry[]>(
     'manual-time-entries',
@@ -68,7 +81,18 @@ export const useManualTimeEntries = () => {
   const dateTo = ref('')
 
   const currentPage = ref(1)
-  const perPage = ref(6)
+  const perPage = ref(10)
+
+  // Filled by the API (filters and pagination are done in Laravel)
+  const totalItems = useState<number>('manual-time-total', () => 0)
+  const lastPage = useState<number>('manual-time-last-page', () => 1)
+  const rangeFrom = useState<number>('manual-time-from', () => 0)
+  const rangeTo = useState<number>('manual-time-to', () => 0)
+  const serverStats = useState<{ today: number, total: number, incomplete: number }>(
+    'manual-time-stats',
+    () => ({ today: 0, total: 0, incomplete: 0 }),
+  )
+  const departmentList = useState<string[]>('manual-time-departments', () => [])
 
   const formatTime = (value?: string | null): string => {
     if (!value) return ''
@@ -106,10 +130,6 @@ export const useManualTimeEntries = () => {
   const mapRecord = (
     record: ManualTimeApiRecord,
   ): ManualTimeEntry => {
-    const employee = employees.value.find(item =>
-      item.employeeNumber === record.employee_number,
-    )
-
     const attendanceType: ManualTimeEntryType =
       record.time_in ? 'Time In' : 'Time Out'
 
@@ -131,10 +151,9 @@ export const useManualTimeEntries = () => {
         record.employee_name ?? 'Unknown Employee',
 
       department:
-        employee?.department ?? '',
+        record.department ?? '',
 
-      position:
-        employee?.position ?? '',
+      position: '',
 
       
       attendanceDate: record.work_date,
@@ -205,25 +224,50 @@ export const useManualTimeEntries = () => {
       'Unable to complete the request.'
   }
 
+  let requestId = 0
+
   const fetchEntries = async (): Promise<void> => {
+    const mine = ++requestId
     loading.value = true
     fetchError.value = null
 
+    // Only filled filters are sent
+    const query: Record<string, string | number> = {
+      page: currentPage.value,
+      per_page: perPage.value,
+    }
+    if (search.value.trim()) query.search = search.value.trim()
+    if (department.value) query.department = department.value
+    if (status.value) query.status = status.value
+    if (entryType.value && ENTRY_FILTERS[entryType.value]) query.entry = ENTRY_FILTERS[entryType.value]!
+    if (dateFrom.value) query.date_from = dateFrom.value
+    if (dateTo.value) query.date_to = dateTo.value
+
     try {
-      const response = await $api<
-        ApiResponse<ManualTimeApiRecord[]>
-      >('/admin/manual-time-entries', {
+      const response = await $api<ManualTimeListResponse>('/admin/manual-time-entries', {
         method: 'GET',
+        query,
       })
+
+      if (mine !== requestId) return // a newer search is already running
 
       entries.value = Array.isArray(response.data)
         ? response.data.map(mapRecord)
         : []
+
+      totalItems.value = response.meta?.total ?? entries.value.length
+      lastPage.value = response.meta?.last_page ?? 1
+      rangeFrom.value = response.meta?.from ?? (entries.value.length ? 1 : 0)
+      rangeTo.value = response.meta?.to ?? entries.value.length
+      if (response.stats) serverStats.value = response.stats
+      if (response.departments) departmentList.value = response.departments
     } catch (err: unknown) {
+      if (mine !== requestId) return
       fetchError.value = getApiMessage(err)
       entries.value = []
+      totalItems.value = 0
     } finally {
-      loading.value = false
+      if (mine === requestId) loading.value = false
     }
   }
 
@@ -328,116 +372,30 @@ const updateManualAttendance = async (
   const validateEntry = (_id: number): boolean => false
   const cancelEntry = (_id: number): boolean => false
 
-  const filteredEntries = computed(() => {
-    const keyword = search.value.trim().toLowerCase()
+  // The API already returns only the matching rows of the current page.
+  const filteredEntries = computed(() => entries.value)
 
-    return entries.value.filter(entry => {
-      const matchesSearch =
-        !keyword ||
-        [
-          entry.employeeName,
-          entry.employeeNumber,
-          entry.entryNumber,
-        ].some(item =>
-          item.toLowerCase().includes(keyword),
-        )
+  const departments = computed(() => departmentList.value)
 
-      const matchesDepartment =
-        !department.value ||
-        entry.department === department.value
+  const entryTypeOptions = Object.keys(ENTRY_FILTERS)
 
-      const matchesType =
-        !entryType.value ||
-        entry.entryType === entryType.value
+  // Attendance status saved in Time Logs
+  const statusOptions = ['Complete', 'Late', 'Undertime', 'Incomplete', 'Missing']
 
-      const matchesStatus =
-        !status.value ||
-        entry.status === status.value
+  const stats = computed(() => ({
+    today: serverStats.value.today,
+    pending: 0,
+    completed: serverStats.value.total,
+    missingLogs: serverStats.value.incomplete,
+  }))
 
-      const matchesDateFrom =
-        !dateFrom.value ||
-        entry.attendanceDate >= dateFrom.value
+  const totalPages = computed(() => Math.max(1, lastPage.value))
 
-      const matchesDateTo =
-        !dateTo.value ||
-        entry.attendanceDate <= dateTo.value
+  const paginatedEntries = computed(() => entries.value)
 
-      return matchesSearch &&
-        matchesDepartment &&
-        matchesType &&
-        matchesStatus &&
-        matchesDateFrom &&
-        matchesDateTo
-    })
-  })
+  const showingFrom = computed(() => rangeFrom.value)
 
-  const departments = computed(() =>
-    [...new Set(
-      entries.value
-        .map(entry => entry.department)
-        .filter(Boolean),
-    )].sort(),
-  )
-
-  const entryTypeOptions: ManualTimeEntryType[] = [
-    'Time In',
-    'Time Out',
-  ]
-
-  const statusOptions: ManualTimeEntryStatus[] = [
-    'Completed',
-  ]
-
-  const stats = computed(() => {
-    const today = new Date(
-      Date.now() - new Date().getTimezoneOffset() * 60000,
-    ).toISOString().slice(0, 10)
-
-    return {
-      today: entries.value.filter(
-        entry => entry.attendanceDate === today,
-      ).length,
-
-      pending: 0,
-
-      completed: entries.value.filter(
-        entry => entry.status === 'Completed',
-      ).length,
-
-      // Actual missing time logs belong to Time Logs.
-      // This listing contains manually saved records only.
-      missingLogs: 0,
-    }
-  })
-
-  const totalPages = computed(() =>
-    Math.max(
-      1,
-      Math.ceil(filteredEntries.value.length / perPage.value),
-    ),
-  )
-
-  const paginatedEntries = computed(() => {
-    const start = (currentPage.value - 1) * perPage.value
-
-    return filteredEntries.value.slice(
-      start,
-      start + perPage.value,
-    )
-  })
-
-  const showingFrom = computed(() =>
-    filteredEntries.value.length === 0
-      ? 0
-      : (currentPage.value - 1) * perPage.value + 1,
-  )
-
-  const showingTo = computed(() =>
-    Math.min(
-      currentPage.value * perPage.value,
-      filteredEntries.value.length,
-    ),
-  )
+  const showingTo = computed(() => rangeTo.value)
 
   const resetFilters = () => {
     search.value = ''
@@ -449,31 +407,36 @@ const updateManualAttendance = async (
     currentPage.value = 1
   }
 
-  watch(
-    [
-      search,
-      department,
-      entryType,
-      status,
-      dateFrom,
-      dateTo,
-    ],
-    () => {
-      currentPage.value = 1
-    },
-  )
+  // Any filter change → back to page 1 and reload from the API.
+  // Search waits until typing stops (350 ms) so the API is not called per key.
+  let searchTimer: ReturnType<typeof setTimeout> | undefined
 
-  watch(totalPages, pages => {
-    if (currentPage.value > pages) {
-      currentPage.value = pages
+  const reloadFromFirstPage = () => {
+    if (currentPage.value !== 1) {
+      currentPage.value = 1 // the page watcher reloads
+      return
     }
+    void fetchEntries()
+  }
+
+  watch(search, () => {
+    clearTimeout(searchTimer)
+    searchTimer = setTimeout(reloadFromFirstPage, 350)
+  })
+
+  watch([department, entryType, status, dateFrom, dateTo], () => {
+    // Date To earlier than Date From: wait until the range is valid
+    if (dateFrom.value && dateTo.value && dateTo.value < dateFrom.value) return
+    reloadFromFirstPage()
+  })
+
+  watch(currentPage, () => {
+    void fetchEntries()
   })
 
   
 return {
   entries,
-  // Employee directory used for department/position (loads on mount)
-  employees,
   loading,
   error: fetchError,
 
@@ -487,6 +450,7 @@ return {
   currentPage,
   perPage,
   filteredEntries,
+  totalItems,
   paginatedEntries,
   totalPages,
   showingFrom,

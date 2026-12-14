@@ -28,7 +28,7 @@ const {
   dateFrom,
   dateTo,
   currentPage,
-  filteredEntries,
+  totalItems,
   paginatedEntries,
   totalPages,
   showingFrom,
@@ -203,7 +203,7 @@ const handleBack = () => {
       :loading="loading"
       :showing-from="showingFrom"
       :showing-to="showingTo"
-      :total-items="filteredEntries.length"
+      :total-items="totalItems"
       :total-pages="totalPages"
       @view="handleView"
       @edit="handleEdit"
