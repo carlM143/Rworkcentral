@@ -36,7 +36,7 @@ const formatDate = (value: string) =>
   new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
 
 const formatTime = (value?: string | null) =>
-  value ? new Date(value).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' }) : '—'
+  value ? new Date(value).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : '—'
 
 const hoursText = (log?: TimeLogRecord | null) => {
   const hours = log ? attendanceWorkedHours(log) : null

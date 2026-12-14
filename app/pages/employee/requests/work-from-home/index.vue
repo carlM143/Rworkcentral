@@ -115,24 +115,27 @@ const dayTaskProgress = (day: NonNullable<WfhRequest['days']>[number]) => {
 }
 
 const dayStatusLabel = (day: NonNullable<WfhRequest['days']>[number]) => {
+  if (day.status === 'accepted') {
+    const { total, done, allDone } = dayTaskProgress(day)
+    if (total > 0 && !allDone) return `Approved · Submit Progress (${done}/${total})`
+    return 'Verified & Completed'
+  }
   if (day.status === 'submitted') {
     if (day.supervisor_status === 'approved') {
-      const { total, done, allDone } = dayTaskProgress(day)
-      if (total > 0 && !allDone) return `Tasks Approved · Submit Progress (${done}/${total})`
-      return 'Progress Submitted · Awaiting HR Final'
+      return 'Noted by Supervisor · Awaiting HR Approval'
     }
-    return 'For Task Approval'
+    return 'For Supervisor Approval'
   }
   return DAY_STATUS_LABELS[day.status] ?? day.status
 }
 
 const dayActionLabel = (day: NonNullable<WfhRequest['days']>[number]) => {
-  if (day.status === 'submitted' && day.supervisor_status === 'approved') {
+  if (day.status === 'accepted') {
     const { total, done, allDone } = dayTaskProgress(day)
     if (total > 0 && !allDone) return `Submit Progress & Proof (${done}/${total})`
     return 'View Activity Log'
   }
-  if (day.status === 'accepted' || day.status === 'submitted' || day.status === 'voided') return 'View Activity Log'
+  if (day.status === 'submitted' || day.status === 'voided') return 'View Activity Log'
   if (day.status === 'returned') return 'Revise & Resubmit'
   if (day.status === 'draft') return 'Continue Draft'
   return 'Fill Out Activity Log'
@@ -410,7 +413,7 @@ const editRequest = (record: WfhRequest) =>
                   </template>
                 </p>
                 <p v-else-if="day.status === 'not_submitted'" class="pow-day-meta">
-                  Complete and submit your Daily Activity Log before 6:30 PM on this WFH date.
+                  Complete and submit your Daily Activity Log before your scheduled Time Out on this WFH date.
                 </p>
 
                 <!-- Uploaded Files Display -->
@@ -462,6 +465,77 @@ const editRequest = (record: WfhRequest) =>
             :date="activeActivityDate"
             @saved="handleActivityLogSaved"
           />
+
+          <!-- Approval Progress (Who Needs to Approve) -->
+          <div class="emp-approval-card">
+            <div class="emp-approval-head">
+              <div class="emp-approval-title">
+                <UserCheck :size="15" />
+                <div>
+                  <strong>Approval Progress</strong>
+                  <small>Assigned department approvers / supervisors, followed by HR final approval.</small>
+                </div>
+              </div>
+            </div>
+
+            <div class="emp-approval-rows">
+              <template v-if="selected.department_approvals?.length">
+                <div
+                  v-for="(ap, idx) in selected.department_approvals"
+                  :key="ap.user_id ?? idx"
+                  class="emp-approval-row"
+                >
+                  <div>
+                    <strong>{{ ap.approver_name }}</strong>
+                    <small>{{ ap.approver_position || 'Department Approver' }}</small>
+                  </div>
+                  <div class="emp-approval-right">
+                    <span class="emp-ap-badge" :class="ap.status">{{ ap.status }}</span>
+                    <small v-if="ap.acted_at">{{ formatDateTime(ap.acted_at) }}</small>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="emp-approval-note">
+                No department approver assigned — routed directly to Human Resources.
+              </div>
+
+              <div class="emp-approval-row hr-row">
+                <div>
+                  <strong>HR — Final Approval</strong>
+                  <small>
+                    {{ selected.status !== 'pending' && selected.approved_by
+                      ? selected.approved_by
+                      : 'Human Resources Department' }}
+                  </small>
+                </div>
+                <div class="emp-approval-right">
+                  <span
+                    class="emp-ap-badge"
+                    :class="
+                      selected.status === 'approved'
+                        ? 'approved'
+                        : selected.status === 'rejected'
+                          ? 'rejected'
+                          : selected.dept_head_status === 'pending'
+                            ? 'waiting'
+                            : 'pending'
+                    "
+                  >
+                    {{
+                      selected.status === 'approved'
+                        ? 'Approved'
+                        : selected.status === 'rejected'
+                          ? 'Rejected'
+                          : selected.dept_head_status === 'pending'
+                            ? 'Waiting for Department'
+                            : 'Pending HR Approval'
+                    }}
+                  </span>
+                  <small v-if="selected.approved_at">{{ formatDate(selected.approved_at) }}</small>
+                </div>
+              </div>
+            </div>
+          </div>
 
           <!-- Reason Box -->
           <div class="detail-box">
@@ -1252,6 +1326,116 @@ a.primary {
 .pow-doc-btn small {
   font-size: 11px;
   color: var(--text-muted);
+}
+
+.emp-approval-card {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card-soft);
+  overflow: hidden;
+}
+
+.emp-approval-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.emp-approval-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #60a5fa;
+}
+
+.emp-approval-title strong {
+  display: block;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.emp-approval-title small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.emp-approval-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.emp-approval-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.emp-approval-row:last-child {
+  border-bottom: none;
+}
+
+.emp-approval-row strong {
+  display: block;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.emp-approval-row small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.emp-approval-right {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.emp-approval-note {
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+.emp-ap-badge {
+  display: inline-block;
+  text-transform: capitalize;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+.emp-ap-badge.pending {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.emp-ap-badge.approved {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.emp-ap-badge.rejected {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+}
+
+.emp-ap-badge.waiting {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
 }
 
 .pow-verified-banner {

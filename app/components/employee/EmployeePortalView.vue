@@ -54,7 +54,7 @@ const wfhTodayProgressStats = computed(() => {
 const canSubmitDashboardProgress = computed(() => {
   const t = wfhToday.value?.tracker
   if (!t || t.status === 'voided') return false
-  return t.supervisor_status === 'approved' || t.status === 'accepted'
+  return t.status === 'accepted'
 })
 
 // Only the first incomplete task is active at a time; completing it auto-advances to the next!
@@ -126,10 +126,9 @@ const submitDashboardTaskProgress = async () => {
 
 const wfhActivityActionLabel = computed(() => {
   const status = wfhToday.value?.tracker?.status
-  const supApproved = wfhToday.value?.tracker?.supervisor_status === 'approved'
   const { total, done, allDone } = wfhTodayProgressStats.value
 
-  if (status === 'accepted' || (status === 'submitted' && supApproved)) {
+  if (status === 'accepted') {
     if (total > 0 && !allDone) {
       return `View Full Activity Log (${done}/${total} Done)`
     }
@@ -172,7 +171,7 @@ const viewRequest = (request: EmployeeRequest) => {
 const canEditRequest = (request: EmployeeRequest) => request.status === 'Pending' && ['Leave', 'Undertime', 'Overtime'].includes(employeeRequestCategory(request.type) || '')
 const formatDate = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
 const shortDate = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })
-const formatTime = (value?: string) => value ? new Date(value).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' }) : '—'
+const formatTime = (value?: string) => value ? new Date(value).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : '—'
 const workedHours = (hours: number | undefined) => hours === undefined ? 'Not provided' : `${hours.toFixed(1)} hrs`
 
 // Used by the dashboard "Days Logged" stat
