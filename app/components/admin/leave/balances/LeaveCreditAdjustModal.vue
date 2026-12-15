@@ -1,11 +1,17 @@
+<!--
+  Adjust Credits: add or deduct leave credits for ONE employee and ONE leave type,
+  with a reason. Saved as an "adjustment" in the leave credit ledger (audit trail).
+  POST /admin/leave-credit-transactions/adjust
+-->
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { ArrowRight, Minus, Plus, SlidersHorizontal, X } from 'lucide-vue-next'
+import { ArrowRight, Check, Minus, Plus, Search, SlidersHorizontal, X } from 'lucide-vue-next'
 import type { EmployeeLeaveBalance } from '~/types/leaveBalance'
 
 const props = defineProps<{
   open: boolean
   employees: EmployeeLeaveBalance[]
+  /** Optional: employee chosen beforehand (e.g. from a table row). */
   employeeId?: number | null
 }>()
 
@@ -86,7 +92,23 @@ const problems = computed(() => {
   if (form.remarks.trim().length < 5) p.remarks = 'Write a reason (at least 5 characters).'
   return p
 })
-const canSave = computed(() => !Object.keys(problems.value).length && !saving.value)
+const canSave = computed(() => !saving.value)
+
+const pickEmployee = (id: number) => {
+  form.employeeId = id
+  employeeSearch.value = ''
+  delete errors.value.employee_id
+}
+const changeEmployee = async () => {
+  form.employeeId = null
+  await nextTick()
+  searchInput.value?.focus()
+}
+
+// Clear a field's error as soon as it becomes valid
+watch(problems, (p) => {
+  for (const key of Object.keys(errors.value)) if (!p[key]) delete errors.value[key]
+})
 
 const close = () => { if (!saving.value) emit('close') }
 
@@ -142,26 +164,53 @@ const save = async () => {
 
           <div class="lca-body">
             <!-- EMPLOYEE -->
-            <label class="lca-field">
+            <div class="lca-field">
               <span>Employee *</span>
-              <input
-                ref="searchInput"
-                v-model="employeeSearch"
-                type="text"
-                placeholder="Search name, employee ID or department…"
-                autocomplete="off"
-              >
-              <select v-model="form.employeeId" :class="{ invalid: errors.employee_id }" size="5">
-                <option v-for="e in employeeChoices" :key="e.employee_id" :value="e.employee_id">
-                  {{ e.employee }} · {{ e.emp_id }}{{ e.department ? ` · ${e.department}` : '' }}
-                </option>
-              </select>
-              <small v-if="!employeeChoices.length" class="lca-muted">No employee matches the search.</small>
+
+              <!-- Selected employee -->
+              <div v-if="selectedEmployee" class="lca-picked">
+                <span class="lca-picked-check"><Check :size="14" /></span>
+                <div class="lca-picked-info">
+                  <strong>{{ selectedEmployee.employee }}</strong>
+                  <small>{{ selectedEmployee.emp_id }}{{ selectedEmployee.department ? ` · ${selectedEmployee.department}` : '' }}</small>
+                </div>
+                <button type="button" class="lca-link" :disabled="saving" @click="changeEmployee">Change</button>
+              </div>
+
+              <!-- Search + list -->
+              <template v-else>
+                <div class="lca-search" :class="{ invalid: errors.employee_id }">
+                  <Search :size="14" />
+                  <input
+                    ref="searchInput"
+                    v-model="employeeSearch"
+                    type="text"
+                    placeholder="Search name, employee ID or department…"
+                    autocomplete="off"
+                    @keydown.enter.prevent="employeeChoices.length === 1 && pickEmployee(employeeChoices[0]!.employee_id)"
+                  >
+                </div>
+                <div class="lca-list" role="listbox" aria-label="Employees">
+                  <button
+                    v-for="e in employeeChoices"
+                    :key="e.employee_id"
+                    type="button"
+                    role="option"
+                    :aria-selected="false"
+                    class="lca-option"
+                    @click="pickEmployee(e.employee_id)"
+                  >
+                    <strong>{{ e.employee }}</strong>
+                    <small>{{ e.emp_id }}{{ e.department ? ` · ${e.department}` : '' }}</small>
+                  </button>
+                  <p v-if="!employeeChoices.length" class="lca-muted lca-empty">No employee matches the search.</p>
+                </div>
+              </template>
               <small v-if="errors.employee_id" class="lca-error">{{ errors.employee_id }}</small>
-            </label>
+            </div>
 
             <!-- LEAVE TYPE -->
-            <label class="lca-field">
+            <div class="lca-field">
               <span>Leave Type *</span>
               <select v-model="form.policyId" :disabled="!selectedEmployee" :class="{ invalid: errors.leave_policy_id }">
                 <option :value="null" disabled>{{ selectedEmployee ? 'Select a leave type' : 'Select an employee first' }}</option>
@@ -171,7 +220,7 @@ const save = async () => {
               </select>
               <small v-if="selectedEmployee && !leaveChoices.length" class="lca-muted">This employee has no eligible paid leave policy.</small>
               <small v-if="errors.leave_policy_id" class="lca-error">{{ errors.leave_policy_id }}</small>
-            </label>
+            </div>
 
             <!-- ACTION + DAYS -->
             <div class="lca-grid">
@@ -186,11 +235,11 @@ const save = async () => {
                   </button>
                 </div>
               </div>
-              <label class="lca-field">
+              <div class="lca-field">
                 <span>Days *</span>
                 <input v-model="form.days" type="number" min="0.5" step="0.5" inputmode="decimal" placeholder="e.g. 1 or 0.5" :class="{ invalid: errors.days }">
                 <small v-if="errors.days" class="lca-error">{{ errors.days }}</small>
-              </label>
+              </div>
             </div>
 
             <!-- PREVIEW -->
@@ -208,7 +257,7 @@ const save = async () => {
             </div>
 
             <!-- REASON -->
-            <label class="lca-field">
+            <div class="lca-field">
               <span>Reason *</span>
               <textarea
                 v-model="form.remarks"
@@ -218,7 +267,8 @@ const save = async () => {
                 :class="{ invalid: errors.remarks }"
               />
               <small v-if="errors.remarks" class="lca-error">{{ errors.remarks }}</small>
-            </label>
+              <small v-else-if="form.remarks.trim().length < 5" class="lca-muted">{{ form.remarks.trim().length }}/5 characters minimum</small>
+            </div>
           </div>
 
           <footer class="lca-foot">
@@ -244,9 +294,23 @@ const save = async () => {
 .lca-body { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px; overflow-y: auto; }
 .lca-field { display: flex; flex-direction: column; gap: 6px; }
 .lca-field > span { color: var(--text-secondary); font-size: 11px; font-weight: 600; }
+.lca-panel *, .lca-panel *::before, .lca-panel *::after { box-sizing: border-box; }
 .lca-field input, .lca-field select, .lca-field textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card-soft); color: var(--text-primary); font: inherit; font-size: 12px; outline: none; }
-.lca-field select[size] { padding: 4px; }
-.lca-field select[size] option { padding: 6px 8px; border-radius: 6px; }
+.lca-search { display: flex; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card-soft); color: var(--text-muted); }
+.lca-search:focus-within { border-color: var(--primary); }
+.lca-field .lca-search input { padding: 9px 0; border: 0; background: transparent; }
+.lca-list { display: flex; flex-direction: column; gap: 2px; max-height: 190px; padding: 4px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card-soft); }
+.lca-option { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+.lca-option strong { font-size: 12.5px; font-weight: 600; }
+.lca-option small { color: var(--text-muted); font-size: 11px; }
+.lca-option:hover, .lca-option:focus-visible { background: var(--primary-soft); outline: none; }
+.lca-empty { margin: 0; padding: 10px; text-align: center; }
+.lca-picked { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--primary); border-radius: 8px; background: var(--primary-soft); }
+.lca-picked-check { display: grid; flex-shrink: 0; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--primary); color: #fff; }
+.lca-picked-info { display: flex; flex-direction: column; min-width: 0; }
+.lca-picked-info strong { font-size: 13px; }
+.lca-picked-info small { color: var(--text-muted); font-size: 11px; }
+.lca-link { margin-left: auto; padding: 4px 8px; border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .lca-field input:focus, .lca-field select:focus, .lca-field textarea:focus { border-color: var(--primary); }
 .lca-field select:disabled { opacity: .55; }
 .lca-field textarea { resize: vertical; }
