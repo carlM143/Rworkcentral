@@ -2,11 +2,9 @@
 <script setup lang="ts">
 import '~/assets/css/employee-theme.css'
 import { EMPLOYEE_MODULE, employeeFeatureForPath } from '~/utils/employeeAccess'
-import { ADMIN_MENU } from '~/utils/adminAccess'
 import { useEvaluationReminders } from '~/composables/employee/useMyEvaluations'
 import {
   LayoutDashboard,
-  ArrowLeftRight,
   Clock3,
   TimerReset,
   FileClock,
@@ -146,49 +144,14 @@ const showItem = (to: string) => (to === '/employee/requests' ? requestLinks.val
 const menuItems = computed(() => allMenuItems.filter(item => showItem(item.to)))
 const bottomItems = computed(() => allBottomItems.filter(item => showItem(item.to)))
 
-// Users allowed in both portals (e.g. Supervisor) can switch without signing out.
-const canSwitchToAdmin = computed(() => auth.canUsePortal('admin'))
-
-// Admin submenus checked for this role (Roles & Permissions), listed in the
-// employee portal too. Opening one moves to the admin portal for that page.
-const adminTools = computed(() => {
-  if (!canSwitchToAdmin.value) return []
-  return ADMIN_MENU
-    .map((item) => {
-      const links = item.children?.length
-        ? item.children.filter(child => auth.canAny(child.access.module, child.access.names))
-        : item.to && auth.canAny(item.access.module, item.access.names)
-          ? [{ label: item.label, to: item.to }]
-          : []
-      return { label: item.label, icon: item.icon, links }
-    })
-    .filter(group => group.links.length > 0)
-})
+// Admin pages (approvals, drivers, ...) are only in the admin portal. There is
+// no shortcut from here: users sign in to the admin portal separately.
 
 // Load the latest privileges on every visit, so changes saved in
 // Roles & Permissions show here without signing out (same as the admin portal).
 onMounted(() => {
   void auth.refreshUser()
 })
-
-// Admin tool groups start closed, like the admin portal's sidebar.
-const openTools = reactive(new Set<string>())
-const toggleTool = (label: string) => (openTools.has(label) ? openTools.delete(label) : openTools.add(label))
-
-// Admin pages open inside the employee portal (this layout stays).
-const openAdminTool = async (to: string) => {
-  closeMore()
-  await navigateTo(to)
-}
-
-const isToolActive = (to: string) => route.path === to || (to !== '/admin' && route.path.startsWith(`${to}/`))
-
-// Keep the group of the open admin page expanded.
-watch(() => route.path, () => {
-  adminTools.value
-    .filter(group => group.links.some(link => isToolActive(link.to)))
-    .forEach(group => openTools.add(group.label))
-}, { immediate: true })
 
 const applyTheme = () => {
   document.documentElement.classList.toggle('dark', isDark.value)
@@ -294,38 +257,6 @@ watch(() => route.fullPath, () => {
           </template>
         </nav>
 
-        <!-- ADMIN TOOLS: admin submenus checked for this role -->
-        <template v-if="adminTools.length">
-          <p class="menu-section-title">Admin Tools</p>
-          <nav class="sidebar-menu" aria-label="Admin tools">
-            <div v-for="group in adminTools" :key="group.label" class="request-menu">
-              <button
-                type="button"
-                class="menu-link"
-                :aria-expanded="openTools.has(group.label)"
-                :aria-controls="`admin-tool-${group.label}`"
-                @click="toggleTool(group.label)"
-              >
-                <component :is="group.icon" :size="19" :stroke-width="1.9" />
-                <span>{{ group.label }}</span>
-                <ChevronDown :size="16" class="submenu-chevron" :class="{ expanded: openTools.has(group.label) }" />
-              </button>
-              <div v-show="openTools.has(group.label)" :id="`admin-tool-${group.label}`" class="request-submenu">
-                <button
-                  v-for="link in group.links"
-                  :key="link.to"
-                  type="button"
-                  class="menu-link submenu-link"
-                  :class="{ active: isToolActive(link.to) }"
-                  :aria-current="isToolActive(link.to) ? 'page' : undefined"
-                  @click="openAdminTool(link.to)"
-                >
-                  <span>{{ link.label }}</span>
-                </button>
-              </div>
-            </div>
-          </nav>
-        </template>
       </div>
 
 
@@ -471,22 +402,6 @@ watch(() => route.fullPath, () => {
           <span>Profile</span>
         </NuxtLink>
       </nav>
-      <section v-if="adminTools.length" class="sheet-admin-tools" aria-label="Admin tools">
-        <p class="admin-tools-title">Admin Tools</p>
-        <template v-for="group in adminTools" :key="group.label">
-          <button
-            v-for="link in group.links"
-            :key="link.to"
-            type="button"
-            class="sheet-admin-link"
-            @click="openAdminTool(link.to)"
-          >
-            <component :is="group.icon" :size="18" />
-            <span>{{ link.label }}<small>{{ group.label }}</small></span>
-          </button>
-        </template>
-      </section>
-
       <button type="button" class="sheet-sign-out" @click="signOut">
         <LogOut :size="20" />
         <span>Sign Out</span>

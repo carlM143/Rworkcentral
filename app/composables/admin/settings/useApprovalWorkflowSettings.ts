@@ -23,6 +23,7 @@ export const APPROVAL_REQUEST_TYPES: ApprovalRequestTypeMeta[] = [
   { type: 'wfh', label: 'Work From Home', description: 'WFH requests and proof of work' },
   { type: 'time_correction', label: 'Time Log Correction', description: 'Missing or wrong time in / out' },
   { type: 'rest_day_switch', label: 'Rest Day Switch', description: 'Moving a rest day to another date' },
+  { type: 'trip_ticket', label: 'Trip Ticket', description: 'Company vehicle and travel requests' },
 ]
 
 export const MAX_APPROVAL_LEVELS = 3

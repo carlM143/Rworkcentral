@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AppModalShell from '~/components/shared/AppModalShell.vue'
+import TripApprovalBadge from '~/components/admin/drivers/trip-tickets/TripApprovalBadge.vue'
+import TripApprovalSteps from '~/components/admin/drivers/trip-tickets/TripApprovalSteps.vue'
 import { driverTimeText } from '~/composables/admin/drivers/useDriverApi'
 import type { TripTicketRecord } from '~/composables/admin/drivers/useTripTicketApi'
 
 const props = defineProps<{ record: TripTicketRecord }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{
+  close: []
+  decide: [decision: 'approve' | 'reject' | 'override']
+}>()
 
 const STATUS_LABELS: Record<string, string> = {
   scheduled: 'Scheduled',
@@ -42,9 +47,8 @@ const duration = computed(() => {
         <small v-if="record.requested_by">{{ record.requested_by.position }}</small>
       </div>
       <div>
-        <small>Approved By</small>
-        <strong>{{ record.approved_by?.name ?? '—' }}</strong>
-        <small v-if="record.approved_by">{{ record.approved_by.position }}</small>
+        <small>Approval</small>
+        <TripApprovalBadge :approval="record.approval" />
       </div>
       <div><small>Transport</small><strong>{{ record.vehicle_mode === 'company' ? 'Company Vehicle' : record.vehicle_label }}</strong></div>
       <template v-if="record.vehicle_mode === 'company'">
@@ -72,6 +76,9 @@ const duration = computed(() => {
       <div><small>Duration</small><strong>{{ duration }}</strong></div>
     </div>
 
+    <h3>Approval route</h3>
+    <TripApprovalSteps :approval="record.approval" />
+
     <h3>Purpose</h3>
     <p class="detail-text">{{ record.purpose }}</p>
 
@@ -91,6 +98,9 @@ const duration = computed(() => {
 
     <div class="modal-actions">
       <button type="button" class="btn ghost" @click="emit('close')">Close</button>
+      <button v-if="record.approval?.can_override" type="button" class="btn ghost" @click="emit('decide', 'override')">Skip department approval</button>
+      <button v-if="record.approval?.can_reject" type="button" class="btn reject" @click="emit('decide', 'reject')">Reject</button>
+      <button v-if="record.approval?.can_approve" type="button" class="btn primary" @click="emit('decide', 'approve')">Approve</button>
     </div>
   </AppModalShell>
 </template>

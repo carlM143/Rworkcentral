@@ -301,16 +301,27 @@ const openPendingType = (type: string, count: number, url: string) => {
 // HEADER (greeting + date)
 // =====================================================
 
+// Live clock: the greeting and date update while the page stays open
+const now = ref(new Date())
+let clockTimer: ReturnType<typeof setInterval> | undefined
+
+onMounted(() => {
+  clockTimer = setInterval(() => { now.value = new Date() }, 60_000)
+})
+onBeforeUnmount(() => clearInterval(clockTimer))
+
 const greeting = computed(() => {
-  const hour = new Date().getHours()
-  if (hour < 12) return 'Good morning'
-  if (hour < 18) return 'Good afternoon'
-  return 'Good evening'
+  const hour = now.value.getHours()
+  if (hour >= 5 && hour < 12) return { text: 'Good morning', emoji: '☀️' }
+  if (hour >= 12 && hour < 18) return { text: 'Good afternoon', emoji: '🌤️' }
+  return { text: 'Good evening', emoji: '🌙' }
 })
 
-const firstName = computed(() => {
+const greetName = computed(() => {
   const name = user.value?.name?.trim() || ''
-  return name.split(/\s+/)[0] || 'there'
+  if (!name) return 'there'
+  if (/^system\b/i.test(name)) return name
+  return name.split(/\s+/)[0]
 })
 
 const todayLabel = computed(() =>
@@ -319,16 +330,9 @@ const todayLabel = computed(() =>
     day: '2-digit',
     year: 'numeric',
     weekday: 'short',
-  }).format(new Date()),
+  }).format(now.value),
 )
 
-// =====================================================
-// UPCOMING EVENTS (live)
-// =====================================================
-
-// Upcoming Events card (live): next 30 days, nearest first.
-// Events of the same type on the same day are combined into one row,
-// and the person (or holiday) name is the main text.
 const SHORT_LABEL: Record<string, [string, string]> = {
   birthday: ['Birthday', 'birthdays'],
   anniversary: ['Work Anniversary', 'work anniversaries'],
@@ -375,8 +379,9 @@ const upcomingEvents = computed(() => {
         <h1>Dashboard</h1>
 
         <p class="welcome-text">
-          {{ greeting }},
-          <strong>{{ firstName }}!</strong>
+          {{ greeting.text }},
+          <strong>{{ greetName }}!</strong>
+          {{ greeting.emoji }}
           👋
         </p>
 

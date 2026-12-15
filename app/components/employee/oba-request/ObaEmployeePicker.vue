@@ -175,34 +175,41 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </style>
 
 <style>
-/* Modal is teleported to <body>, so it uses unscoped styles with hard-coded fallbacks. */
-.oba-picker-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 50%); }
-.oba-picker-modal { display: flex; flex-direction: column; width: min(100%, 520px); max-height: min(640px, 90vh); border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; color: #0f172a; box-shadow: 0 24px 60px rgb(0 0 0 / 28%); font-family: inherit; }
-.oba-picker-modal .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; border-bottom: 1px solid #eef2f7; }
-.oba-picker-modal .modal-header h3 { margin: 0; font-size: 15px; font-weight: 700; }
-.oba-picker-modal .icon-button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #64748b; cursor: pointer; }
-.oba-picker-modal .icon-button:hover { background: #f1f5f9; color: #0f172a; }
+/* Modal is teleported to <body>: unscoped, uses the theme variables (light + dark). */
+.oba-picker-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(5 10 20 / 55%); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: oba-picker-fade .15s ease; }
+.oba-picker-modal { display: flex; flex-direction: column; width: min(100%, 520px); max-height: min(640px, 90vh); border: 1px solid var(--border, #e2e8f0); border-radius: 14px; background: var(--bg-card, #fff); color: var(--text-primary, #0f172a); box-shadow: 0 24px 60px rgb(0 0 0 / 35%); font-family: inherit; animation: oba-picker-pop .18s ease; }
+.oba-picker-modal *, .oba-picker-modal *::before, .oba-picker-modal *::after { box-sizing: border-box; }
+.oba-picker-modal .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; border-bottom: 1px solid var(--border-soft, #eef2f7); }
+.oba-picker-modal .modal-header h3 { margin: 0; color: var(--text-primary, #0f172a); font-size: 15px; font-weight: 700; }
+.oba-picker-modal .icon-button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; background: var(--bg-card-soft, #f8fafc); color: var(--text-secondary, #64748b); cursor: pointer; }
+.oba-picker-modal .icon-button:hover { border-color: var(--primary, #1f68f2); color: var(--primary, #1f68f2); }
 .oba-picker-modal .modal-controls { display: grid; gap: 10px; padding: 14px 18px 0; }
-.oba-picker-modal .search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fafc; color: #64748b; }
-.oba-picker-modal .search:focus-within { border-color: #1f68f2; box-shadow: 0 0 0 3px rgb(31 104 242 / 14%); }
-.oba-picker-modal .search input { flex: 1; min-width: 0; min-height: 42px; border: 0; outline: 0; background: transparent; color: #0f172a; font: inherit; font-size: 13px; }
-.oba-picker-modal .select { width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fafc; color: #0f172a; font: inherit; font-size: 13px; outline: none; }
-.oba-picker-modal .select:focus { border-color: #1f68f2; box-shadow: 0 0 0 3px rgb(31 104 242 / 14%); }
-.oba-picker-modal .modal-body { flex: 1; min-height: 160px; margin: 12px 18px; overflow-y: auto; border: 1px solid #eef2f7; border-radius: 9px; }
+.oba-picker-modal .search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 9px; background: var(--bg-card-soft, #f8fafc); color: var(--text-muted, #64748b); }
+.oba-picker-modal .search:focus-within { border-color: var(--primary, #1f68f2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary, #1f68f2) 16%, transparent); }
+.oba-picker-modal .search input { flex: 1; min-width: 0; min-height: 42px; border: 0; outline: 0; background: transparent; color: var(--text-primary, #0f172a); font: inherit; font-size: 13px; }
+.oba-picker-modal .search input::placeholder { color: var(--text-muted, #94a3b8); }
+.oba-picker-modal .search input:disabled { cursor: not-allowed; }
+.oba-picker-modal .select { width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 9px; background: var(--bg-card-soft, #f8fafc); color: var(--text-primary, #0f172a); font: inherit; font-size: 13px; outline: none; color-scheme: light dark; }
+.oba-picker-modal .select option { background: var(--bg-card, #fff); color: var(--text-primary, #0f172a); }
+.oba-picker-modal .select:focus { border-color: var(--primary, #1f68f2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary, #1f68f2) 16%, transparent); }
+.oba-picker-modal .modal-body { flex: 1; min-height: 160px; margin: 12px 18px; overflow-y: auto; border: 1px solid var(--border, #eef2f7); border-radius: 9px; background: var(--bg-card-soft, #f8fafc); }
 .oba-picker-modal .list { margin: 0; padding: 4px; list-style: none; }
-.oba-picker-modal .row { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 6px; font-size: 13px; cursor: pointer; }
-.oba-picker-modal .row:hover { background: #eff4ff; }
-.oba-picker-modal .row input { width: 16px; height: 16px; accent-color: #1f68f2; }
-.oba-picker-modal .hint { margin: 0; padding: 0 18px; color: #64748b; font-size: 12px; }
+.oba-picker-modal .row { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 6px; color: var(--text-primary, #0f172a); font-size: 13px; cursor: pointer; }
+.oba-picker-modal .row:hover { background: var(--primary-soft, #eff4ff); }
+.oba-picker-modal .row input { width: 16px; height: 16px; accent-color: var(--primary, #1f68f2); }
+.oba-picker-modal .hint { margin: 0; padding: 0 18px; color: var(--text-secondary, #64748b); font-size: 12px; }
 .oba-picker-modal .hint.center { padding: 36px 12px; text-align: center; }
-.oba-picker-modal .hint.error { margin-top: 10px; color: #ef4444; }
-.oba-picker-modal .modal-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-top: 1px solid #eef2f7; }
-.oba-picker-modal .count { color: #475569; font-size: 12px; }
+.oba-picker-modal .hint.error { margin-top: 10px; color: var(--red, #ef4444); }
+.oba-picker-modal .modal-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-top: 1px solid var(--border-soft, #eef2f7); }
+.oba-picker-modal .count { color: var(--text-secondary, #475569); font-size: 12px; }
 .oba-picker-modal .footer-actions { display: flex; gap: 8px; }
 .oba-picker-modal .footer-actions button { min-height: 40px; padding: 0 16px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-.oba-picker-modal .cancel-button { border: 1px solid #e2e8f0; background: #f8fafc; color: #0f172a; }
-.oba-picker-modal .confirm-button { border: 1px solid #1f68f2; background: #1f68f2; color: #fff; }
-.oba-picker-modal .confirm-button:disabled { opacity: .5; cursor: not-allowed; }
+.oba-picker-modal .cancel-button { border: 1px solid var(--border, #e2e8f0); background: var(--bg-card-soft, #f8fafc); color: var(--text-primary, #0f172a); }
+.oba-picker-modal .cancel-button:hover { border-color: var(--primary, #1f68f2); }
+.oba-picker-modal .confirm-button { border: 1px solid var(--primary, #1f68f2); background: var(--primary, #1f68f2); color: #fff; }
+.oba-picker-modal .confirm-button:disabled { opacity: .45; cursor: not-allowed; }
+@keyframes oba-picker-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes oba-picker-pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 @media (max-width: 850px) {
   .oba-picker-modal .select, .oba-picker-modal .search input { font-size: 16px; }
   .oba-picker-modal .modal-footer { flex-direction: column-reverse; align-items: stretch; }

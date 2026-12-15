@@ -20,13 +20,6 @@ import {
   WalletCards,
 } from 'lucide-vue-next'
 
-/**
- * Admin sidebar and the privilege each page needs.
- * Used by layouts/admin.vue (what to show) and middleware/admin.ts (what
- * can be opened). A page is allowed when the user has ANY of the listed
- * privileges of that module. Privileges come from config/privileges.php.
- */
-
 export interface Access {
   module: string
   names: string[]
@@ -155,6 +148,7 @@ export const ADMIN_MENU: AdminMenuItem[] = [
       { label: 'Overtime Approvals', to: '/admin/approvals/overtime', access: a('approvals', 'overtime.view') },
       { label: 'Undertime Approvals', to: '/admin/approvals/undertime', access: a('approvals', 'undertime.view') },
       { label: 'OBA Approvals', to: '/admin/approvals/oba-request', access: a('approvals', 'oba.view') },
+      { label: 'Trip Ticket Approvals', to: '/admin/approvals/trip-tickets', access: a('approvals', 'trip_tickets.view') },
     ],
   },
   {
@@ -212,8 +206,6 @@ export const SYSTEM_MENU: AdminMenuItem[] = [
     ],
   },
   { label: 'Settings', icon: Settings, to: '/admin/settings', access: SETTINGS_ACCESS },
-  // SaaS: the company's own subscription (plan, bills, Pay Now).
-  // Uses Settings › System for now; give it its own "billing" privilege when the backend is built.
 ]
 
 /** Pages outside the sidebar that also need a privilege. */

@@ -6,6 +6,7 @@ export type ApprovalRequestType =
   | 'wfh'
   | 'time_correction'
   | 'rest_day_switch'
+  | 'trip_ticket'
 
 export type ApprovalRule = 'any' | 'all'
 

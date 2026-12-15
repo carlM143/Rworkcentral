@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { ArrowLeft, CheckCircle2, Circle, Info, Plus, Search } from 'lucide-vue-next'
+import { ArrowLeft, CheckCircle2, Circle, Info, Plus, Route, Search } from 'lucide-vue-next'
 import { driverErrorMessage, driverTimeText, driverTodayLocal } from '~/composables/admin/drivers/useDriverApi'
 import {
   TRIP_VEHICLE_MODES,
   useTripTicketApi,
-  type TripApproverOption,
   type TripDepartmentOption,
   type TripDriverOption,
   type TripPassengerOption,
@@ -37,7 +36,6 @@ const prefillDriverId = Number(route.query.driver) || null
 const form = reactive({
   requesting_department_id: null as number | null,
   requested_by: null as number | null,
-  approved_by: null as number | null,
   trip_date: today,
   scheduled_departure: '08:00',
   expected_return: '12:00',
@@ -53,7 +51,6 @@ const form = reactive({
 
 const departments = ref<TripDepartmentOption[]>([])
 const requesters = ref<TripRequesterOption[]>([])
-const approvers = ref<TripApproverOption[]>([])
 const drivers = ref<TripDriverOption[]>([])
 const vehicles = ref<TripVehicleOption[]>([])
 const passengers = ref<TripPassengerOption[]>([])
@@ -81,15 +78,13 @@ watch(() => form.vehicle_mode, (mode) => {
 })
 
 // =====================================================
-// REQUESTING DEPARTMENT + REQUESTER + APPROVER
+// REQUESTING DEPARTMENT + REQUESTER
+// Approvers are not picked here: the ticket follows Settings › Approval
+// Workflow (Trip Ticket) of the requester's department, then HR.
 // =====================================================
 
 api.departments().then((response) => {
   departments.value = response.data
-})
-
-api.approvers().then((response) => {
-  approvers.value = response.data
 })
 
 let pendingRequester: number | null = null
@@ -115,7 +110,6 @@ watch(() => form.requesting_department_id, async (departmentId) => {
 const hasHead = computed(() => requesters.value.some(r => r.is_head))
 const selectedDepartment = computed(() => departments.value.find(d => d.id === form.requesting_department_id) ?? null)
 const selectedRequester = computed(() => requesters.value.find(r => r.id === form.requested_by) ?? null)
-const selectedApprover = computed(() => approvers.value.find(a => a.id === form.approved_by) ?? null)
 
 // =====================================================
 // DRIVERS / VEHICLES / PASSENGERS FOR THE TIME WINDOW
@@ -202,7 +196,6 @@ const loadTicket = async () => {
     pendingRequester = t.requested_by?.id ?? null
     Object.assign(form, {
       requesting_department_id: t.requesting_department?.id ?? null,
-      approved_by: t.approved_by?.id ?? null,
       trip_date: t.trip_date,
       scheduled_departure: t.scheduled_departure,
       expected_return: t.expected_return,
@@ -230,7 +223,6 @@ loadTicket()
 
 const checklist = computed(() => [
   { label: 'Requesting department and requester', done: !!form.requesting_department_id && !!form.requested_by },
-  { label: 'Approved by', done: !!form.approved_by },
   { label: 'Trip date and time', done: !!form.trip_date && timeValid.value },
   ...(isCompany.value
     ? [
@@ -279,7 +271,7 @@ const dateText = (v: string) =>
       :title="isEdit ? `Edit ${ticketNo || 'Trip Ticket'}` : 'Create Trip Ticket'"
       :description="isEdit
         ? 'Change the request, schedule, transport or passengers before the trip departs.'
-        : 'Record who requested and approved the trip, then choose the transport and passengers.'"
+        : 'Record who requested the trip, then choose the transport and passengers. It is sent for approval when created.'"
     >
       <AppButton variant="secondary" :icon="ArrowLeft" @click="router.push('/admin/trip-tickets')">
         Back
@@ -299,7 +291,7 @@ const dateText = (v: string) =>
         <section class="panel">
           <header class="panel-header">
             <h2>Request</h2>
-            <span>Who is asking for and approving the trip</span>
+            <span>Who is asking for the trip</span>
           </header>
           <div class="form-grid">
             <div class="field">
@@ -324,13 +316,14 @@ const dateText = (v: string) =>
               </small>
             </div>
             <div class="field wide">
-              <label for="tt-approver">Approved by <em>*</em></label>
-              <select id="tt-approver" v-model="form.approved_by">
-                <option :value="null" disabled>Select who approved this ticket</option>
-                <option v-for="a in approvers" :key="a.id" :value="a.id">
-                  {{ a.name }} · {{ a.position }}{{ a.department ? ` · ${a.department}` : '' }}
-                </option>
-              </select>
+              <p class="approval-note">
+                <Route :size="15" />
+                <span>
+                  <strong>Approval follows the Approval Workflow.</strong>
+                  The approvers set for the requester's department in Settings › Approval Workflow (Trip Ticket)
+                  approve first, then HR. The driver and vehicle stay reserved while the ticket waits for approval.
+                </span>
+              </p>
             </div>
           </div>
         </section>
@@ -493,7 +486,7 @@ const dateText = (v: string) =>
 
         <dl class="summary">
           <div><dt>Requested by</dt><dd>{{ selectedRequester ? `${selectedRequester.name}` : '—' }}<small v-if="selectedRequester">{{ selectedRequester.position }} · {{ selectedDepartment?.name }}</small></dd></div>
-          <div><dt>Approved by</dt><dd>{{ selectedApprover?.name ?? '—' }}<small v-if="selectedApprover">{{ selectedApprover.position }}</small></dd></div>
+          <div><dt>Approval</dt><dd>{{ isEdit ? 'Unchanged' : 'Sent for approval' }}<small>Department approvers, then HR</small></dd></div>
           <div><dt>Schedule</dt><dd>{{ dateText(form.trip_date) }}<small v-if="timeValid">{{ driverTimeText(form.scheduled_departure) }} – {{ driverTimeText(form.expected_return) }}</small></dd></div>
           <div><dt>Transport</dt><dd>{{ modeLabel }}</dd></div>
           <template v-if="isCompany">
@@ -523,7 +516,7 @@ const dateText = (v: string) =>
 
         <p class="info-note">
           <Info :size="15" />
-          {{ isEdit ? 'Changes are allowed until the trip departs.' : 'The ticket is saved as Scheduled.' }}
+          {{ isEdit ? 'Changes are allowed until the trip departs.' : 'The ticket is saved as Scheduled and waits for approval. It can depart once approved.' }}
           <template v-if="isCompany"> Record the actual departure and return with odometer readings from the Trip Tickets list.</template>
           <template v-else> Record the actual departure and return times from the Trip Tickets list. No odometer is needed for this transport.</template>
         </p>
@@ -730,6 +723,23 @@ const dateText = (v: string) =>
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+.approval-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--primary);
+  border-radius: 9px;
+  background: var(--primary-soft);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.approval-note svg { flex-shrink: 0; margin-top: 2px; color: var(--primary); }
+.approval-note strong { color: var(--text-primary); }
 
 .hint {
   color: var(--text-muted);

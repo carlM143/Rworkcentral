@@ -4,6 +4,8 @@ import {
   Ban,
   CalendarDays,
   CheckCircle2,
+  CircleCheck,
+  CircleX,
   ChevronDown,
   Download,
   Eye,
@@ -21,9 +23,13 @@ import BaseTableFooter from '~/components/shared-table/BaseTableFooter.vue'
 import TableActionMenu from '~/components/shared-table/TableActionMenu.vue'
 import TripTicketActionModal from '~/components/admin/drivers/trip-tickets/TripTicketActionModal.vue'
 import TripTicketViewModal from '~/components/admin/drivers/trip-tickets/TripTicketViewModal.vue'
+import TripTicketDecisionModal from '~/components/admin/drivers/trip-tickets/TripTicketDecisionModal.vue'
+import TripApprovalBadge from '~/components/admin/drivers/trip-tickets/TripApprovalBadge.vue'
 import { driverErrorMessage, driverTimeText } from '~/composables/admin/drivers/useDriverApi'
 import {
+  TRIP_APPROVAL_FILTERS,
   useTripTicketApi,
+  type TripApprovalStatus,
   type TripTicketListParams,
   type TripTicketListResponse,
   type TripTicketRecord,
@@ -57,6 +63,11 @@ const searchQuery = ref('')
 const driverFilter = ref<'All' | number>('All')
 const departmentFilter = ref<'All' | number>('All')
 const statusFilter = ref<'All' | TripTicketStatus>('All')
+const approvalFilter = ref<'All' | TripApprovalStatus | 'pending'>(
+  ['pending', 'pending_department', 'pending_hr', 'approved', 'rejected'].includes(String(route.query.approval))
+    ? route.query.approval as TripApprovalStatus | 'pending'
+    : 'All',
+)
 const dateFrom = ref('')
 const dateTo = ref('')
 const currentPage = ref(1)
@@ -67,6 +78,7 @@ const params = (overrides: TripTicketListParams = {}): TripTicketListParams => (
   per_page: itemsPerPage,
   search: searchQuery.value.trim(),
   status: statusFilter.value === 'All' ? '' : statusFilter.value,
+  approval_status: approvalFilter.value === 'All' ? '' : approvalFilter.value,
   driver_id: driverFilter.value === 'All' ? null : driverFilter.value,
   department_id: departmentFilter.value === 'All' ? null : departmentFilter.value,
   date_from: dateFrom.value,
@@ -109,7 +121,7 @@ onMounted(async () => {
   // Coming back from the Create / Edit page
   const created = route.query.created
   const updated = route.query.updated
-  if (typeof created === 'string') toastSuccess('Trip ticket created', `${created} is ready. Record the departure when the vehicle leaves.`)
+  if (typeof created === 'string') toastSuccess('Trip ticket created', `${created} was sent for approval. It can depart once it is approved.`)
   if (typeof updated === 'string') toastSuccess('Trip ticket updated', `Changes to ${updated} were saved.`)
   if (typeof created === 'string' || typeof updated === 'string') {
     // Remove ?created / ?updated so a refresh does not show the toast again.
@@ -138,7 +150,7 @@ watch(searchQuery, () => {
   }, 350)
 })
 
-watch([driverFilter, departmentFilter, statusFilter, dateFrom, dateTo], () => {
+watch([driverFilter, departmentFilter, statusFilter, approvalFilter, dateFrom, dateTo], () => {
   if (currentPage.value !== 1) currentPage.value = 1
   else load()
 })
@@ -150,6 +162,7 @@ const resetFilters = () => {
   driverFilter.value = 'All'
   departmentFilter.value = 'All'
   statusFilter.value = 'All'
+  approvalFilter.value = 'All'
   dateFrom.value = ''
   dateTo.value = ''
 }
@@ -158,10 +171,16 @@ const resetFilters = () => {
 // ROW ACTIONS
 // =====================================================
 
+const isApproved = (t: TripTicketRecord) => (t.approval?.status ?? 'approved') === 'approved'
+
 const menuItems = (t: TripTicketRecord) => [
   { key: 'view', label: 'View Ticket', icon: Eye },
-  ...(t.status === 'scheduled' ? [{ key: 'edit', label: 'Edit Ticket', icon: Pencil }] : []),
-  ...(t.status === 'scheduled' ? [{ key: 'depart', label: 'Record Departure', icon: LogOut }] : []),
+  ...(t.approval?.can_approve ? [{ key: 'approve', label: 'Approve', icon: CircleCheck }] : []),
+  ...(t.approval?.can_reject ? [{ key: 'reject', label: 'Reject', icon: CircleX, danger: true }] : []),
+  ...(t.approval?.can_override ? [{ key: 'override', label: 'Skip Department Approval', icon: CircleCheck }] : []),
+  ...(t.status === 'scheduled' ? [{ key: 'edit', label: 'Edit Ticket', icon: Pencil, dividerBefore: !!t.approval?.can_approve }] : []),
+  // Departure only after the ticket is approved
+  ...(t.status === 'scheduled' && isApproved(t) ? [{ key: 'depart', label: 'Record Departure', icon: LogOut }] : []),
   ...(t.status === 'ongoing' ? [{ key: 'return', label: 'Record Return', icon: LogIn }] : []),
   ...(t.status === 'scheduled' ? [{ key: 'cancel', label: 'Cancel Ticket', icon: Ban, danger: true, dividerBefore: true }] : []),
 ]
@@ -170,9 +189,29 @@ const viewRecord = ref<TripTicketRecord | null>(null)
 const actionRecord = ref<TripTicketRecord | null>(null)
 const actionType = ref<'depart' | 'return' | 'cancel'>('depart')
 
+const decisionRecord = ref<TripTicketRecord | null>(null)
+const decisionType = ref<'approve' | 'reject' | 'override'>('approve')
+
+const openDecision = (t: TripTicketRecord, decision: 'approve' | 'reject' | 'override') => {
+  viewRecord.value = null
+  decisionType.value = decision
+  decisionRecord.value = t
+}
+
+const onDecided = async (_record: TripTicketRecord, message: string) => {
+  const titles = { approve: 'Trip ticket approved', reject: 'Trip ticket rejected', override: 'Department approval skipped' } as const
+  toastSuccess(titles[decisionType.value], message)
+  decisionRecord.value = null
+  await load()
+}
+
 const onAction = (t: TripTicketRecord, key: string) => {
   if (key === 'view') {
     viewRecord.value = t
+    return
+  }
+  if (key === 'approve' || key === 'reject' || key === 'override') {
+    openDecision(t, key)
     return
   }
   if (key === 'edit') {
@@ -226,9 +265,9 @@ const exportCsv = async () => {
     } while (page <= lastPage)
 
         const rows = [
-      ['Ticket No.', 'Trip Date', 'Requesting Department', 'Requested By', 'Approved By', 'Transport', 'Driver', 'Driver Code', 'Plate / Type', 'Vehicle', 'Destination', 'Purpose', 'Passengers', 'Planned Departure', 'Actual Departure', 'Expected Return', 'Actual Return', 'Odometer Out', 'Odometer In', 'Distance (km)', 'Status'],
+      ['Ticket No.', 'Trip Date', 'Requesting Department', 'Requested By', 'Approval', 'Approved By', 'Transport', 'Driver', 'Driver Code', 'Plate / Type', 'Vehicle', 'Destination', 'Purpose', 'Passengers', 'Planned Departure', 'Actual Departure', 'Expected Return', 'Actual Return', 'Odometer Out', 'Odometer In', 'Distance (km)', 'Status'],
       ...all.map(t => [
-        t.ticket_no, t.trip_date, t.requesting_department?.name, t.requested_by?.name, t.approved_by?.name,
+        t.ticket_no, t.trip_date, t.requesting_department?.name, t.requested_by?.name, t.approval?.label, t.approval?.decided_by ?? t.approved_by?.name,
         t.vehicle_mode, t.driver?.name, t.driver?.drivers_code, t.vehicle_label, t.vehicle?.description,
         t.destination, t.purpose, t.passengers.map(p => p.name).join('; '),
         t.scheduled_departure, t.departed_at, t.expected_return, t.returned_at,
@@ -254,7 +293,7 @@ const exportCsv = async () => {
   <section class="trip-tickets-page">
     <PageHeader
       title="Trip Tickets"
-      description="Assign a driver and vehicle, record departure and return with odometer readings, and track passengers."
+      description="Assign a driver and vehicle, send the ticket for approval, record departure and return with odometer readings, and track passengers."
     >
       <AppButton variant="secondary" :icon="Download" :disabled="!meta.total || exporting" @click="exportCsv">
         Export
@@ -307,6 +346,14 @@ const exportCsv = async () => {
       </div>
 
       <div class="select-wrap">
+        <select v-model="approvalFilter" aria-label="Approval">
+          <option value="All">All Approval</option>
+          <option v-for="f in TRIP_APPROVAL_FILTERS" :key="f.value" :value="f.value">{{ f.label }}</option>
+        </select>
+        <ChevronDown :size="14" class="select-icon" />
+      </div>
+
+      <div class="select-wrap">
         <select v-model="statusFilter" aria-label="Status">
           <option value="All">All Status</option>
           <option v-for="(label, value) in STATUS_LABELS" :key="value" :value="value">{{ label }}</option>
@@ -329,7 +376,7 @@ const exportCsv = async () => {
       <template #headers>
         <th>Ticket No.</th>
         <th>Requested By</th>
-        <th>Approved By</th>
+        <th>Approval</th>
         <th>Driver</th>
         <th>Vehicle</th>
         <th>Destination</th>
@@ -352,11 +399,7 @@ const exportCsv = async () => {
             <small class="cell-sub">{{ t.requesting_department?.name ?? '—' }}</small>
           </td>
           <td>
-            <template v-if="t.approved_by">
-              <span class="cell-title">{{ t.approved_by.name }}</span>
-              <small class="cell-sub">{{ t.approved_by.position }}</small>
-            </template>
-            <span v-else class="cell-sub">—</span>
+            <TripApprovalBadge :approval="t.approval" />
           </td>
                     <td>
             <template v-if="t.driver">
@@ -430,6 +473,16 @@ const exportCsv = async () => {
       v-if="viewRecord"
       :record="viewRecord"
       @close="viewRecord = null"
+      @decide="decision => openDecision(viewRecord!, decision)"
+    />
+
+    <TripTicketDecisionModal
+      v-if="decisionRecord"
+      :key="`${decisionRecord.id}-${decisionType}`"
+      :record="decisionRecord"
+      :decision="decisionType"
+      @close="decisionRecord = null"
+      @saved="onDecided"
     />
   </section>
 </template>

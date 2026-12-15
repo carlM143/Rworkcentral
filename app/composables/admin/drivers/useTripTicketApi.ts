@@ -1,4 +1,39 @@
 export type TripTicketStatus = 'scheduled' | 'ongoing' | 'completed' | 'cancelled'
+// Settings › Approval Workflow (request type "trip_ticket"), then HR
+export type TripApprovalStatus = 'pending_department' | 'pending_hr' | 'approved' | 'rejected'
+
+export const TRIP_APPROVAL_FILTERS: { value: TripApprovalStatus | 'pending', label: string }[] = [
+  { value: 'pending', label: 'Awaiting approval' },
+  { value: 'pending_department', label: 'Pending department' },
+  { value: 'pending_hr', label: 'Pending HR' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+]
+
+export interface TripApprovalStep {
+  level: number | null // null = HR final approval
+  rule: 'any' | 'all' | null
+  name: string
+  position: string | null
+  status: 'pending' | 'waiting' | 'approved' | 'rejected' | 'skipped' | 'overridden'
+  acted_at: string | null
+  remarks: string | null
+}
+
+export interface TripApproval {
+  status: TripApprovalStatus
+  label: string // e.g. "Pending Level 1", "Pending HR approval", "Approved"
+  current_level: number | null
+  waiting_for: string[] // approvers whose turn it is ("HR" when with HR)
+  decided_by: string | null // user who gave the final decision
+  decided_at: string | null
+  remarks: string | null
+  hr_final_required: boolean
+  steps: TripApprovalStep[]
+  can_approve: boolean // for the signed-in user
+  can_reject: boolean
+  can_override: boolean // HR: skip pending department approval
+}
 export type TripVehicleMode = 'company' | 'bus' | 'motorcycle' | 'taxi' | 'jeepney' | 'others'
 
 export const TRIP_VEHICLE_MODES: { value: TripVehicleMode, label: string }[] = [
@@ -31,7 +66,8 @@ export interface TripTicketRecord {
   status: TripTicketStatus
   requesting_department: { id: number, name: string } | null
   requested_by: { id: number, name: string, position: string } | null
-  approved_by: { id: number, name: string, position: string } | null
+  approved_by: { id: number, name: string, position: string } | null // final approver
+  approval: TripApproval
   vehicle_mode: TripVehicleMode
   vehicle_other: string | null
   vehicle_label: string // plate no. for company vehicles, otherwise "Bus", "Taxi", ...
@@ -97,7 +133,6 @@ export interface TripApproverOption {
 export interface StoreTripTicketPayload {
   requesting_department_id: number | null
   requested_by: number | null
-  approved_by: number | null
   trip_date: string
   scheduled_departure: string
   expected_return: string
@@ -116,6 +151,7 @@ export interface TripTicketListParams {
   per_page?: number
   search?: string
   status?: TripTicketStatus | ''
+  approval_status?: TripApprovalStatus | 'pending' | ''
   driver_id?: number | null
   department_id?: number | null
   date_from?: string
@@ -129,6 +165,15 @@ export interface TripTicketListResponse {
   meta: { current_page: number, last_page: number, per_page: number, total: number, from: number, to: number }
   stats: { trips_today: number, ongoing: number, completed_today: number, km_today: number }
   filters: { drivers: { id: number, name: string }[], departments: { id: number, name: string }[] }
+}
+
+export interface TripApprovalListResponse {
+  success: boolean
+  message: string
+  data: TripTicketRecord[]
+  meta: TripTicketListResponse['meta']
+  counts: { for_me: number }
+  is_hr: boolean
 }
 
 interface ApiResponse<T> {
@@ -269,5 +314,48 @@ export const useTripTicketApi = () => {
       headers: headers(),
     })
 
-  return { list, show, departments, requesters, approvers, formOptions, store, update, depart, returnTrip, cancel }
+  // =====================================================
+  // APPROVALS (Approval Center › Trip Ticket Approvals)
+  // =====================================================
+
+  // GET /admin/trip-ticket-approvals?tab=pending|history
+  const approvals = (params: { tab?: 'pending' | 'history', search?: string, page?: number, per_page?: number } = {}) => {
+    const query = Object.fromEntries(
+      Object.entries(params).filter(([, value]) => value !== '' && value !== null && value !== undefined),
+    )
+    return $api<TripApprovalListResponse>('/admin/trip-ticket-approvals', {
+      method: 'GET',
+      query,
+      headers: headers(),
+    })
+  }
+
+  // PATCH /admin/trip-ticket-approvals/{id}/approve
+  const approve = (id: number, remarks?: string) =>
+    $api<ApiResponse<TripTicketRecord>>(`/admin/trip-ticket-approvals/${id}/approve`, {
+      method: 'PATCH',
+      body: { remarks: remarks?.trim() || null },
+      headers: headers(),
+    })
+
+  // PATCH /admin/trip-ticket-approvals/{id}/reject (reason required)
+  const reject = (id: number, remarks: string) =>
+    $api<ApiResponse<TripTicketRecord>>(`/admin/trip-ticket-approvals/${id}/reject`, {
+      method: 'PATCH',
+      body: { remarks: remarks.trim() },
+      headers: headers(),
+    })
+
+  // PATCH /admin/trip-ticket-approvals/{id}/override (HR skips department approval)
+  const override = (id: number, reason: string) =>
+    $api<ApiResponse<TripTicketRecord>>(`/admin/trip-ticket-approvals/${id}/override`, {
+      method: 'PATCH',
+      body: { reason: reason.trim() },
+      headers: headers(),
+    })
+
+  return {
+    list, show, departments, requesters, approvers, formOptions, store, update, depart, returnTrip, cancel,
+    approvals, approve, reject, override,
+  }
 }
