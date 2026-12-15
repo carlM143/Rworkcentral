@@ -30,9 +30,11 @@ const emit = defineEmits<{
 
 const { $api } = useNuxtApp()
 
-const TYPE_CODES = ['REGULAR', 'SPECIAL', 'COMPANY', 'LOCAL']
-const typeOptions = computed(() => props.types.filter(t => TYPE_CODES.includes(t.type_code)))
-const typeIdFor = (code: string) => props.types.find(t => t.type_code === code)?.id
+// Every active holiday type (same list as Holiday Pay). Rows keep the code in
+// upper case; codes are matched case-insensitively ("double" is stored lower case).
+const upper = (code: string) => code.trim().toUpperCase()
+const typeOptions = computed(() => props.types)
+const typeIdFor = (code: string) => props.types.find(t => upper(t.type_code) === upper(code))?.id
 
 const year = ref(props.defaultYear)
 const yearOptions = computed(() => {
@@ -193,9 +195,10 @@ const normalizeDate = (value: string): string => {
 }
 
 const normalizeType = (value: string): string => {
-  const v = value.trim().toUpperCase()
+  const v = upper(value)
   if (!v) return 'REGULAR'
-  if (TYPE_CODES.includes(v)) return v
+  if (props.types.some(t => upper(t.type_code) === v)) return v
+  if (v.includes('DOUBLE')) return 'DOUBLE'
   if (v.includes('REGULAR')) return 'REGULAR'
   if (v.includes('SPECIAL')) return 'SPECIAL'
   if (v.includes('COMPANY')) return 'COMPANY'
@@ -378,7 +381,7 @@ const submit = async () => {
         <button type="button" class="ghost" :disabled="saving" @click="fileInput?.click()"><Upload :size="14" /> Choose CSV File</button>
         <span class="csv-name">{{ csvName || 'No file selected' }}</span>
         <button type="button" class="link" @click="downloadTemplate"><Download :size="14" /> Download template</button>
-        <small>Columns: holiday_name, start_date, end_date (optional), type (REGULAR / SPECIAL / COMPANY / LOCAL), working_day (yes/no).</small>
+        <small>Columns: holiday_name, start_date, end_date (optional), type (REGULAR / DOUBLE / SPECIAL / COMPANY / LOCAL), working_day (yes/no).</small>
       </div>
 
       <p v-if="error" class="notice" role="alert">{{ error }}</p>
@@ -410,7 +413,7 @@ const submit = async () => {
               <td><input v-model="r.end_date" type="date" :min="r.holiday_date" :disabled="saving" /></td>
               <td>
                 <select v-model="r.type_code" :disabled="saving">
-                  <option v-for="t in typeOptions" :key="t.id" :value="t.type_code">{{ t.type_name }}</option>
+                  <option v-for="t in typeOptions" :key="t.id" :value="upper(t.type_code)">{{ t.type_name }}</option>
                 </select>
               </td>
               <td>

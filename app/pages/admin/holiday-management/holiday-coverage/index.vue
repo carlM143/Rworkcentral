@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import {
+  CalendarCheck2,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -12,11 +13,11 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
-  UserCheck,
   Users,
   BriefcaseBusiness,
 } from 'lucide-vue-next'
 
+import BulkHolidayCoverage from '~/components/admin/holiday-management/holiday-coverage/BulkHolidayCoverage.vue'
 import type {
   CoverageEmployee,
   CoverageMode,
@@ -42,7 +43,6 @@ const holidayId = ref<number | null>(null)
 // "only" = only the employees ticked in the table are paid
 const mode = ref<CoverageMode>('only')
 const selected = ref<number[]>([])
-const legacyExcept = ref(false)
 const snapshot = ref('')
 
 const search = ref('')
@@ -108,7 +108,6 @@ const applyCoverage = (data: LoadedCoverage) => {
     .filter(emp => emp.selected)
     .map(emp => emp.id)
 
-  legacyExcept.value = false
   snapshot.value = currentState()
 }
 
@@ -235,6 +234,14 @@ watch(holidayId, () => {
   void loadCoverage()
 })
 onMounted(loadHolidays)
+
+// "single" = one holiday at a time; "bulk" = every holiday of one type in the year
+const view = ref<'single' | 'bulk'>('single')
+
+// Coming back from the bulk view: reload, the bulk save may have changed this holiday.
+watch(view, (now) => {
+  if (now === 'single') void loadCoverage()
+})
 
 // =====================================================
 // HELPER LOGIC & LABELS
@@ -427,6 +434,7 @@ const save = async () => {
         </NuxtLink>
 
         <button
+          v-if="view === 'single'"
           type="button"
           class="cw-btn cw-primary"
           :disabled="!holiday || saving || loading || !isDirty"
@@ -438,6 +446,19 @@ const save = async () => {
       </div>
     </div>
 
+    <!-- VIEW SWITCH -->
+    <div class="cw-view-switch" role="tablist" aria-label="Coverage view">
+      <button type="button" role="tab" :aria-selected="view === 'single'" :class="{ active: view === 'single' }" :disabled="saving" @click="view = 'single'">
+        <Layers :size="15" /> One Holiday
+      </button>
+      <button type="button" role="tab" :aria-selected="view === 'bulk'" :class="{ active: view === 'bulk' }" :disabled="saving" @click="view = 'bulk'">
+        <CalendarCheck2 :size="15" /> By Holiday Type
+      </button>
+    </div>
+
+    <BulkHolidayCoverage v-if="view === 'bulk'" :initial-year="year" />
+
+    <template v-else>
     <!-- HOLIDAY SELECTOR -->
     <div class="cw-selector-bar">
       <!-- LOCATION FILTER -->
@@ -606,38 +627,6 @@ const save = async () => {
         <strong>{{ notPayableCount }}</strong>
         <small>Outside location or not selected</small>
       </div>
-    </div>
-
-    <!-- COVERAGE MODE -->
-    <div class="cw-panel cw-rules-panel">
-      <div class="cw-panel-head">
-        <div>
-          <h2>Who Gets Holiday Pay</h2>
-          <p>Location rules always apply first — employees outside the holiday's locations are never paid.</p>
-        </div>
-      </div>
-
-      <div class="cw-coverage-modes">
-        <div class="cw-mode-card is-selected">
-          <div class="cw-mode-content">
-            <div class="cw-mode-icon is-only">
-              <UserCheck :size="18" />
-            </div>
-
-            <div>
-              <strong>Manual Employee Selection</strong>
-              <p>
-                Only employees you select in the table below will be eligible
-                for this holiday's pay. Employees are not selected automatically.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <p v-if="legacyExcept" class="cw-legacy-note">
-        This holiday used the old "all employees except selected" setting. It is shown here as the same list of paid employees — click Save Coverage to keep it in the new format.
-      </p>
     </div>
 
     <!-- EMPLOYEES -->
@@ -837,6 +826,7 @@ const save = async () => {
         </button>
       </div>
     </div>
+    </template>
   </section>
 </template>
 
@@ -858,6 +848,11 @@ const save = async () => {
 .cw-outline { border-color: var(--border, #1e293b); background: var(--bg-card, #0f172a); color: var(--text-primary, #f1f5f9); }
 .cw-outline:hover { background: var(--bg-card-soft, #1e293b); }
 .cw-btn-sm { padding: 6px 12px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer; }
+
+.cw-view-switch { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 18px; border: 1px solid var(--border, #1e293b); border-radius: 10px; background: var(--bg-card, #0f172a); }
+.cw-view-switch button { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary, #94a3b8); font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+.cw-view-switch button.active { background: var(--primary, #246bfd); color: #fff; }
+.cw-view-switch button:disabled { opacity: .55; cursor: not-allowed; }
 
 .cw-selector-bar {
   display: flex;
@@ -919,18 +914,6 @@ const save = async () => {
 .cw-green { color: #34d399 !important; }
 
 .cw-panel { margin-bottom: 20px; overflow: hidden; border: 1px solid var(--border, #1e293b); border-radius: 12px; background: var(--bg-card, #0f172a); }
-.cw-rules-panel { padding: 20px; }
-.cw-coverage-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
-.cw-mode-card { position: relative; display: flex; align-items: flex-start; padding: 16px; border: 1px solid var(--border, #1e293b); border-radius: 10px; background: var(--bg-card-soft, #1e293b); cursor: pointer; transition: all .2s ease; }
-.cw-mode-card input[type="radio"] { position: absolute; top: 16px; right: 16px; width: 16px; height: 16px; accent-color: var(--primary, #246bfd); cursor: pointer; }
-.cw-mode-card:hover { border-color: rgba(36, 107, 253, .4); }
-.cw-mode-card.is-selected { border-color: var(--primary, #246bfd); background: rgba(36, 107, 253, .08); }
-.cw-mode-content { display: flex; gap: 12px; padding-right: 28px; }
-.cw-mode-icon { display: flex; width: 36px; height: 36px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 8px; background: rgba(36, 107, 253, .15); color: #60a5fa; }
-.cw-mode-icon.is-only { background: rgba(16, 185, 129, .15); color: #34d399; }
-.cw-mode-content strong { display: block; margin-bottom: 4px; color: var(--text-primary, #f1f5f9); font-size: 13px; font-weight: 700; }
-.cw-mode-content p { color: var(--text-secondary, #94a3b8); font-size: 11px; line-height: 1.45; }
-.cw-legacy-note { margin-top: 14px !important; padding: 10px 12px; border: 1px solid rgba(245, 158, 11, .3); border-radius: 8px; background: rgba(245, 158, 11, .1); color: #fbbf24 !important; font-size: 12px !important; line-height: 1.5; }
 
 .cw-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 18px 20px; border-bottom: 1px solid var(--border, #1e293b); }
 .cw-panel-head h2 { margin: 0 0 4px; color: var(--text-primary, #f8fafc); font-size: 16px; font-weight: 700; }
@@ -1037,7 +1020,6 @@ const save = async () => {
 }
 
 @media (max-width: 960px) {
-  .cw-coverage-modes,
   .cw-stats { grid-template-columns: 1fr; }
 }
 

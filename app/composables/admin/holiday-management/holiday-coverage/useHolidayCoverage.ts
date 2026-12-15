@@ -4,6 +4,8 @@
 import { ref } from 'vue'
 
 import type {
+  BulkCoverageResponse,
+  SaveBulkCoveragePayload,
   CoverageEmployee,
   CoverageHoliday,
   CoverageHolidayOption,
@@ -151,6 +153,21 @@ export const useHolidayCoverage = () => {
     }
   }
 
+  // BY HOLIDAY TYPE: every holiday of one type in the year (no type = Regular Holiday)
+  const fetchBulkCoverage = (year: number, holidayTypeId?: number | null) =>
+    $api<BulkCoverageResponse>('/admin/holiday-coverage/bulk', {
+      query: holidayTypeId ? { year, holiday_type_id: holidayTypeId } : { year },
+    })
+
+  const saveBulkCoverage = async (payload: SaveBulkCoveragePayload) => {
+    saving.value = true
+    try {
+      return await $api<BulkCoverageResponse>('/admin/holiday-coverage/bulk', { method: 'PUT', body: payload })
+    } finally {
+      saving.value = false
+    }
+  }
+
   return {
     holidays,
     holiday,
@@ -165,6 +182,8 @@ export const useHolidayCoverage = () => {
     fetchCoverage,
     resetCoverage,
     saveCoverage,
+    fetchBulkCoverage,
+    saveBulkCoverage,
     getErrorMessage,
   }
 }
