@@ -703,8 +703,8 @@ const history = computed(() => {
 
           <!-- Dual-Approval Actions -->
           <div v-if="detail.status === 'approved' && day.status === 'submitted' && day.tracker_id" class="day-actions">
-            <!-- Supervisor POV -->
-            <template v-if="isSupervisorRole">
+            <!-- Assigned Supervisor POV (or Supervisor Role) -->
+            <template v-if="isSupervisorRole || (detail.is_assigned_supervisor && day.supervisor_status !== 'approved')">
               <template v-if="day.supervisor_status !== 'approved'">
                 <button class="btn reject" @click="startDecision(day, 'supervisor_return')">
                   <RotateCcw :size="14" /> Return to Employee
@@ -725,27 +725,32 @@ const history = computed(() => {
                 <RotateCcw :size="14" /> Return
               </button>
 
-              <!-- Step 1: Approve Task Plan first (unlocks employee sequential Progress & Proof without posting attendance yet) -->
+              <!-- Waiting for assigned Supervisor first -->
               <button
-                v-if="day.supervisor_status !== 'approved'"
+                v-if="day.supervisor_status !== 'approved' && detail.has_department_approvers"
+                class="btn approve"
+                disabled
+                title="Waiting for the employee's assigned Supervisor to approve ('Noted by') first"
+              >
+                <Clock :size="14" /> Waiting for Supervisor ("Noted by")
+              </button>
+
+              <!-- Direct to HR only when NO supervisor is assigned -->
+              <button
+                v-else-if="day.supervisor_status !== 'approved'"
                 class="btn approve"
                 @click="startDecision(day, 'supervisor_approve')"
               >
                 <Check :size="14" /> Approve Task Plan (Unlock Progress)
               </button>
 
-              <!-- Step 2: Once Task Plan is approved, wait until ALL tasks have Progress & Proof before posting final attendance -->
+              <!-- Step 2: Once Supervisor approved (or no supervisor assigned), Admin / HR approves Activity Log -->
               <button
                 v-else
                 class="btn approve"
-                :disabled="!allTasksHaveProgressAndProof(day)"
-                :title="allTasksHaveProgressAndProof(day) ? 'Verify all proofs & post final attendance to Time Logs' : `Waiting for employee to submit Progress & Proof for all tasks (${completedProgressCountOf(day)}/${loggedEntriesOf(day).length})`"
                 @click="startDecision(day, 'accept')"
               >
-                <Check :size="14" />
-                {{ allTasksHaveProgressAndProof(day)
-                  ? 'Verify & Post Final Attendance'
-                  : `Awaiting Progress & Proof (${completedProgressCountOf(day)}/${loggedEntriesOf(day).length})` }}
+                <Check :size="14" /> Approve Activity Log
               </button>
             </template>
           </div>
@@ -775,10 +780,10 @@ const history = computed(() => {
               This forwards the log to HR for final verification and attendance posting.
             </template>
             <template v-else-if="decision === 'accept'">
-              Conduct HR final verification for <strong>{{ detail.employee.name }}</strong> on
+              Approve the WFH Activity Log task plan for <strong>{{ detail.employee.name }}</strong> on
               <strong>{{ wfhWeekday(decideDay.date) }}, {{ wfhDateText(decideDay.date) }}</strong>
               ({{ formatWorkedHours(decideDay.total_worked_minutes) }} logged).
-              Once accepted, the log is locked and written to <strong>Time Logs (source = wfh, status = complete)</strong> for payroll.
+              This unlocks sequential <strong>Progress &amp; Proof</strong> submission on the employee's Dashboard. Final attendance will be posted after HR reviews the completed proofs in <strong>WFH Progress Monitoring</strong>.
             </template>
             <template v-else>
               Return the WFH Daily Activity Log for
@@ -821,7 +826,7 @@ const history = computed(() => {
                   : decision === 'supervisor_approve'
                     ? 'Approve ("Noted by")'
                     : decision === 'accept'
-                      ? 'Accept & Post Attendance'
+                      ? 'Approve Activity Log'
                       : 'Return Activity Log'
               }}
             </button>

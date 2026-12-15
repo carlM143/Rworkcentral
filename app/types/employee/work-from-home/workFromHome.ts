@@ -143,6 +143,16 @@ export interface WfhRequest {
   working_days?: string[]
   rest_days?: string[]
   supervisor_name: string
+  dept_head_status?: string
+  department_approvals?: Array<{
+    user_id: number | null
+    level?: number
+    approver_name: string
+    approver_position: string | null
+    status: string
+    acted_at: string | null
+    remarks: string | null
+  }>
   reason: string
   request_date: string
   status: WfhRequestStatus
@@ -186,6 +196,16 @@ export interface WfhRequestPayload {
   start_date: string
   end_date: string
   supervisor_name: string
+  dept_head_status?: string
+  department_approvals?: Array<{
+    user_id: number | null
+    level?: number
+    approver_name: string
+    approver_position: string | null
+    status: string
+    acted_at: string | null
+    remarks: string | null
+  }>
   reason: string
 }
 

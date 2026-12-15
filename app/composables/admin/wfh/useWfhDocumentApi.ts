@@ -83,6 +83,7 @@ export interface WfhDocumentRecord {
   approved_at: string | null
   has_schedule: boolean
   has_department_approvers?: boolean
+  is_assigned_supervisor?: boolean
   has_data?: boolean
   document_status: WfhDocumentStatus
   counts: {
@@ -126,6 +127,8 @@ export interface WfhProgressRecord {
   remarks: string | null
   entries_edited_by: string | null
   entries_edited_at: string | null
+  progress_verified_by?: string | null
+  progress_verified_at?: string | null
   end_of_day_summary: string | null
   employee_certified: boolean
   certified_at: string | null
@@ -135,6 +138,8 @@ export interface WfhProgressRecord {
   tasks_with_progress: number
   tasks_with_proof: number
   last_progress_at: string | null
+  has_department_approvers?: boolean
+  is_assigned_supervisor?: boolean
   entries: WfhActivityLogEntry[]
 }
 
@@ -223,6 +228,20 @@ export const useWfhDocumentApi = () => {
       headers: headers(),
     })
 
+  const verifyProgress = (trackerId: number, remarks?: string) =>
+    $api<ApiResponse<WfhDocumentRecord>>(`/admin/wfh-trackers/${trackerId}/verify-progress`, {
+      method: 'PATCH',
+      body: { remarks: remarks || null },
+      headers: headers(),
+    })
+
+  const declineProgress = (trackerId: number, remarks: string) =>
+    $api<ApiResponse<WfhDocumentRecord>>(`/admin/wfh-trackers/${trackerId}/decline-progress`, {
+      method: 'PATCH',
+      body: { remarks },
+      headers: headers(),
+    })
+
   const cancel = (id: number, reason?: string) =>
     $api<ApiResponse<WfhDocumentRecord>>(`/admin/wfh-documents/${id}/cancel`, {
       method: 'PATCH',
@@ -246,6 +265,8 @@ export const useWfhDocumentApi = () => {
     supervisorReturn,
     accept,
     returnDay,
+    verifyProgress,
+    declineProgress,
     cancel,
     remove,
   }

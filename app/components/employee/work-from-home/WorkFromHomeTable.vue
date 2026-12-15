@@ -74,9 +74,9 @@ const activityLogState = (record: WfhRequest): { label: string, tone: string, ac
   }
   if (hasSupApproved) {
     return {
-      label: `Tasks Approved · Submit Progress (${completedTaskEntries.length}/${allTaskEntries.length})`,
-      tone: 'approved-tasks',
-      actionLabel: 'Submit Progress & Proof',
+      label: 'Awaiting HR Approval',
+      tone: 'pending',
+      actionLabel: 'View Activity Log',
     }
   }
   if (returned > 0) {

@@ -163,7 +163,7 @@ export const ADMIN_MENU: AdminMenuItem[] = [
     children: [
       { label: 'WFH Requests', to: '/admin/wfh/requests', access: a('wfh', 'requests.view') },
       { label: 'WFH Activity Log Review', to: '/admin/wfh/documents', access: a('wfh', 'documents.view') },
-      { label: 'WFH Progress Monitoring', to: '/admin/wfh/progress', access: a('wfh', 'documents.view') },
+      { label: 'WFH Progress Monitoring', to: '/admin/wfh/progress', access: a('wfh', 'progress.view') },
     ],
   },
   {

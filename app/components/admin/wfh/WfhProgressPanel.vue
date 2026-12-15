@@ -46,10 +46,10 @@ const progressFilter = ref('All')
 
 const previewModal = ref<{ file: WfhFile, employee: string, date: string } | null>(null)
 
-// Direct HR / Supervisor decision modal on WFH Progress Monitoring
+// Stage 3: Final Proof Verification & Attendance Posting modal (only shown when ALL tasks have Progress & Proof)
 const actionModal = ref<{
   record: WfhProgressRecord
-  type: 'supervisor_approve' | 'accept' | 'return'
+  type: 'verify_progress' | 'decline_progress'
 } | null>(null)
 const actionRemarks = ref('')
 const actionBusy = ref(false)
@@ -60,10 +60,7 @@ const allTasksCompleteWithProof = (r: WfhProgressRecord): boolean => {
   return r.entries.every(e => Boolean(e.remarks_output?.trim()) && Boolean(e.progress_proof))
 }
 
-const completedBothCount = (r: WfhProgressRecord): number =>
-  r.entries.filter(e => Boolean(e.remarks_output?.trim()) && Boolean(e.progress_proof)).length
-
-const openActionModal = (record: WfhProgressRecord, type: 'supervisor_approve' | 'accept' | 'return') => {
+const openActionModal = (record: WfhProgressRecord, type: 'verify_progress' | 'decline_progress') => {
   actionModal.value = { record, type }
   actionRemarks.value = ''
   actionError.value = ''
@@ -74,25 +71,18 @@ const submitAction = async () => {
   const { record, type } = actionModal.value
   const trackerId = record.tracker_id
 
-  if (type === 'return' && !actionRemarks.value.trim()) {
-    actionError.value = 'Please enter remarks explaining what the employee needs to revise.'
+  if (type === 'decline_progress' && !actionRemarks.value.trim()) {
+    actionError.value = 'Please enter remarks explaining why the progress/proof is declined.'
     return
   }
 
   actionBusy.value = true
   actionError.value = ''
   try {
-    let res
-    if (type === 'supervisor_approve') {
-      res = await api.supervisorApprove(trackerId, actionRemarks.value.trim())
-    } else if (type === 'accept') {
-      res = await api.accept(trackerId, actionRemarks.value.trim())
-    } else {
-      res = isSupervisorRole.value
-        ? await api.supervisorReturn(trackerId, actionRemarks.value.trim())
-        : await api.returnDay(trackerId, actionRemarks.value.trim())
-    }
-    toastSuccess('Updated', res.message || 'WFH Activity Log updated successfully.')
+    const res = type === 'verify_progress'
+      ? await api.verifyProgress(trackerId, actionRemarks.value.trim())
+      : await api.declineProgress(trackerId, actionRemarks.value.trim())
+    toastSuccess('Updated', res.message || 'WFH Progress updated successfully.')
     actionModal.value = null
     await load()
   } catch (err) {
@@ -185,10 +175,12 @@ const progressPercent = (r: WfhProgressRecord): number => {
 }
 
 const stageBadge = (r: WfhProgressRecord): { status: string, label: string } => {
-  if (r.status === 'accepted') return { status: 'accepted', label: 'Verified & Posted' }
-  if (r.supervisor_status === 'approved') return { status: 'for_review', label: 'Tasks Approved · Tracking Progress' }
-  if (r.status === 'submitted') return { status: 'submitted', label: 'Awaiting Task Approval' }
-  if (r.status === 'returned') return { status: 'returned', label: 'Returned' }
+  if (r.status === 'voided') return { status: 'cancelled', label: 'Declined / Voided' }
+  if (r.status === 'accepted') {
+    if (r.progress_verified_at) return { status: 'accepted', label: 'Verified & Attendance Posted' }
+    if (allTasksCompleteWithProof(r)) return { status: 'for_review', label: 'Proofs Complete · Ready for Review' }
+    return { status: 'submitted', label: 'Awaiting Task Proofs' }
+  }
   return { status: r.status, label: r.status }
 }
 
@@ -390,43 +382,54 @@ const printPdf = (r: WfhProgressRecord) => {
             </span>
           </div>
 
-          <div v-if="r.status === 'submitted' && r.tracker_id" class="pdc-foot-actions">
-            <button
-              type="button"
-              class="btn pdc-btn-return"
-              @click="openActionModal(r, 'return')"
+          <div class="pdc-foot-actions">
+            <!-- Already verified & posted to attendance -->
+            <span
+              v-if="r.status === 'accepted' && r.progress_verified_at"
+              class="pdc-verified-note"
             >
-              <RotateCcw :size="13" /> Return
-            </button>
+              <CheckCircle2 :size="13" />
+              Verified &amp; Posted by {{ r.progress_verified_by || 'HR' }} on {{ wfhDateTimeText(r.progress_verified_at) }}
+            </span>
 
-            <button
-              v-if="r.supervisor_status !== 'approved'"
-              type="button"
-              class="btn pdc-btn-approve"
-              @click="openActionModal(r, 'supervisor_approve')"
-            >
-              <Check :size="13" /> Approve Task Plan
-            </button>
+            <!-- All tasks have Progress & Proof: requires manual HR/Admin review (never auto-approves) -->
+            <template v-else-if="r.status === 'accepted' && allTasksCompleteWithProof(r) && !isSupervisorRole && r.tracker_id">
+              <button
+                type="button"
+                class="btn pdc-btn-return"
+                @click="openActionModal(r, 'decline_progress')"
+              >
+                <RotateCcw :size="13" /> Decline
+              </button>
+              <button
+                type="button"
+                class="btn pdc-btn-approve"
+                @click="openActionModal(r, 'verify_progress')"
+              >
+                <Check :size="13" /> Approve &amp; Post Attendance
+              </button>
+            </template>
 
-            <button
-              v-else-if="!isSupervisorRole"
-              type="button"
-              class="btn pdc-btn-approve"
-              :disabled="!allTasksCompleteWithProof(r)"
-              :title="allTasksCompleteWithProof(r) ? 'Verify all proofs & post final attendance to Time Logs' : `Waiting for employee to submit Progress & Proof for all tasks (${completedBothCount(r)}/${r.tasks_total})`"
-              @click="openActionModal(r, 'accept')"
+            <!-- Still waiting for employee proofs: NO approve button, auto-declines at scheduled Time Out -->
+            <span
+              v-else-if="r.status === 'accepted' && !allTasksCompleteWithProof(r)"
+              class="pdc-auto-decline-note"
             >
-              <Check :size="13" />
-              {{ allTasksCompleteWithProof(r)
-                ? 'Verify & Post Final Attendance'
-                : `Awaiting Progress & Proof (${completedBothCount(r)}/${r.tasks_total})` }}
-            </button>
+              <Clock :size="12" /> Auto-declines if Progress &amp; Proof are not attached before scheduled Time Out
+            </span>
+
+            <span
+              v-else-if="r.status === 'voided'"
+              class="pdc-declined-note"
+            >
+              {{ r.remarks || 'Declined: Missing Progress & Proof attachment(s) past scheduled Time Out.' }}
+            </span>
           </div>
         </footer>
       </article>
     </div>
 
-    <!-- Action Confirmation Modal (Approve Task Plan / Verify & Post Final Attendance / Return) -->
+    <!-- Action Confirmation Modal (Final Proof Review: Approve & Post Attendance / Decline) -->
     <Teleport to="body">
       <div
         v-if="actionModal"
@@ -440,11 +443,9 @@ const printPdf = (r: WfhProgressRecord) => {
             <div>
               <strong>
                 {{
-                  actionModal.type === 'supervisor_approve'
-                    ? 'Approve WFH Task Plan'
-                    : actionModal.type === 'accept'
-                      ? 'Verify & Post Final Attendance'
-                      : 'Return WFH Activity Log'
+                  actionModal.type === 'verify_progress'
+                    ? 'Approve Progress & Post Attendance'
+                    : 'Decline WFH Progress & Proofs'
                 }}
               </strong>
               <small>{{ actionModal.record.employee.name }} · {{ wfhDateText(actionModal.record.date) }} ({{ actionModal.record.request_no }})</small>
@@ -456,25 +457,22 @@ const printPdf = (r: WfhProgressRecord) => {
 
           <div class="pdc-action-body">
             <p class="pdc-action-desc">
-              <template v-if="actionModal.type === 'supervisor_approve'">
-                Approve the employee's task plan so they can begin submitting sequential Progress &amp; Proof per task on their Dashboard. Attendance will be posted only after all tasks are completed and verified by HR.
-              </template>
-              <template v-else-if="actionModal.type === 'accept'">
-                All <strong>{{ actionModal.record.tasks_total }} / {{ actionModal.record.tasks_total }}</strong> tasks have Progress &amp; Proof submitted. Confirming will lock this log and post <strong>complete WFH attendance</strong> to Time Logs for Payroll.
+              <template v-if="actionModal.type === 'verify_progress'">
+                Confirm that you have reviewed all <strong>{{ actionModal.record.tasks_total }} / {{ actionModal.record.tasks_total }}</strong> submitted task Progress &amp; Proofs. Approving will post <strong>complete WFH attendance</strong> to Time Logs for Payroll.
               </template>
               <template v-else>
-                Return this WFH Activity Log to the employee with remarks so they can revise and resubmit.
+                Decline these WFH Progress &amp; Proofs. This WFH day will be marked voided and will <strong>not</strong> be credited to attendance or payroll.
               </template>
             </p>
 
             <label class="pdc-action-label">
-              Remarks {{ actionModal.type === 'return' ? '(required)' : '(optional)' }}
+              Remarks {{ actionModal.type === 'decline_progress' ? '(required)' : '(optional)' }}
             </label>
             <textarea
               v-model="actionRemarks"
               rows="3"
               class="pdc-action-textarea"
-              :placeholder="actionModal.type === 'return' ? 'Explain what needs to be fixed or re-uploaded…' : 'Optional verification note…'"
+              :placeholder="actionModal.type === 'decline_progress' ? 'Explain why the proof/progress was declined…' : 'Optional verification note…'"
             />
             <p v-if="actionError" class="pdc-action-error">{{ actionError }}</p>
           </div>
@@ -486,18 +484,16 @@ const printPdf = (r: WfhProgressRecord) => {
             <button
               type="button"
               class="btn"
-              :class="actionModal.type === 'return' ? 'pdc-btn-return' : 'pdc-btn-approve'"
+              :class="actionModal.type === 'decline_progress' ? 'pdc-btn-return' : 'pdc-btn-approve'"
               :disabled="actionBusy"
               @click="submitAction"
             >
               {{
                 actionBusy
                   ? 'Saving…'
-                  : actionModal.type === 'supervisor_approve'
-                    ? 'Approve Task Plan'
-                    : actionModal.type === 'accept'
-                      ? 'Verify & Post Attendance'
-                      : 'Return Activity Log'
+                  : actionModal.type === 'verify_progress'
+                    ? 'Approve & Post Attendance'
+                    : 'Decline WFH Day'
               }}
             </button>
           </footer>
@@ -828,6 +824,39 @@ const printPdf = (r: WfhProgressRecord) => {
   gap: 0.5rem;
   flex-wrap: wrap;
   margin-left: auto;
+}
+
+.pdc-auto-decline-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.pdc-declined-note {
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.pdc-verified-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 .pdc-btn-approve {

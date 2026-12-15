@@ -208,11 +208,10 @@ const exportCsv = () => {
   <section class="wfh-page">
     <PageHeader
       title="WFH Requests"
-      description="File and decide employee work-from-home requests. Approved requests move to WFH Activity Log Review."
+      description="Review and decide employee work-from-home requests. Approved requests move to WFH Activity Log Review."
     >
       <button type="button" class="btn ghost" :disabled="loading" @click="load"><RefreshCw :size="15" /> Refresh</button>
       <button type="button" class="btn ghost" :disabled="!filtered.length" @click="exportCsv"><Download :size="15" /> Export</button>
-      <button v-if="canCreateWfh" type="button" class="btn primary" @click="createOpen = true"><Plus :size="15" /> New WFH Request</button>
     </PageHeader>
 
     <div class="stats-grid">
@@ -242,7 +241,7 @@ const exportCsv = () => {
       :has-rows="pageRows.length > 0"
       :loading="loading"
       :empty-title="records.length ? 'No requests match your filters' : 'No WFH requests yet'"
-      :empty-description="records.length ? 'Try adjusting your filters.' : (canCreateWfh ? 'Use New WFH Request to file one.' : 'Filed WFH requests will appear here.')"
+      :empty-description="records.length ? 'Try adjusting your filters.' : 'Filed WFH requests will appear here.'"
     >
       <template #headers>
         <th>Request / Employee</th>

@@ -122,12 +122,12 @@ const normalizeRowTime = (row: WfhActivityLogEntry, changed: 'start' | 'end') =>
   row.end_time = fromMinutes(e)
 }
 
-// Remarks / Output / Progress unlocks only once the submitted tasks are approved
-// (by Supervisor "Noted by" or HR acceptance) and not voided.
+// Remarks / Output / Progress unlocks only once the Activity Log is fully approved
+// (by both Supervisor and HR/Admin) and not voided.
 const canEditProgress = computed(() => {
   const tracker = logData.value?.tracker
   if (!tracker || tracker.status === 'voided') return false
-  return tracker.supervisor_status === 'approved' || tracker.status === 'accepted'
+  return tracker.status === 'accepted'
 })
 
 const formatDisplayDate = (dateStr?: string | null) => {
