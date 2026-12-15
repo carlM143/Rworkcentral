@@ -45,14 +45,6 @@ const {
   info,
 } = useToast()
 
-/* =========================================================
-   QUERY FILTERS
-
-   /admin/completed-billing?batch=BILL-2026-08-B
-
-   /admin/completed-billing?client=Davao Logistics Corp.
-========================================================= */
-
 watch(
   () =>
     route.query.batch,

@@ -6,7 +6,6 @@ import {
   ClipboardCheck,
   ClipboardList,
   Clock3,
-  CreditCard,
   HandCoins,
   House,
   Landmark,
@@ -215,7 +214,6 @@ export const SYSTEM_MENU: AdminMenuItem[] = [
   { label: 'Settings', icon: Settings, to: '/admin/settings', access: SETTINGS_ACCESS },
   // SaaS: the company's own subscription (plan, bills, Pay Now).
   // Uses Settings › System for now; give it its own "billing" privilege when the backend is built.
-  { label: 'Billing', icon: CreditCard, to: '/admin/billing', access: a('settings', 'system.view') },
 ]
 
 /** Pages outside the sidebar that also need a privilege. */

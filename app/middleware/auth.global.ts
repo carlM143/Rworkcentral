@@ -1,16 +1,11 @@
 import { accessForPath, firstAllowedPath } from '~/utils/adminAccess'
-const SAAS_PREFIXES = ['/site', '/super-admin']
+// const SAAS_PREFIXES = ['/site', '/super-admin']
 
-const isSaasPath = (path: string) =>
-  SAAS_PREFIXES.some(prefix => path === prefix || path.startsWith(`${prefix}/`))
+// const isSaasPath = (path: string) =>
+//   SAAS_PREFIXES.some(prefix => path === prefix || path.startsWith(`${prefix}/`))
 
 export default defineNuxtRouteMiddleware((to) => {
   if (!import.meta.client) {
-    return
-  }
-
-  // Website and Super Admin are outside the HRIS sign-in and roles.
-  if (isSaasPath(to.path)) {
     return
   }
 

@@ -41,7 +41,16 @@ const loadLocationOptions = async () => {
   locationOptionsLoading.value = true
   try {
     const res = await locationApi.getLocationOptions()
-    locationOptions.value = res.data ?? []
+    const rows = Array.isArray(res?.data) ? res.data : []
+    // Normalize: the backend may send location_name/city instead of label, and may omit companies
+    locationOptions.value = rows.map((option: any) => ({
+      ...option,
+      id: Number(option.id),
+      label: option.label
+        ?? [option.location_name, option.city ? `(${option.city}${option.province ? `, ${option.province}` : ''})` : '']
+          .filter(Boolean).join(' '),
+      companies: Array.isArray(option.companies) ? option.companies : [],
+    }))
   } catch {
     locationOptions.value = []
   } finally {
@@ -754,7 +763,7 @@ onUnmounted(() => {
                       }}
                     </option>
                     <option v-for="option in availableLocationOptions" :key="option.id" :value="option.id">
-                      {{ option.label }}{{ option.companies.length ? ` — used by ${option.companies.join(', ')}` : '' }}
+                      {{ option.label }}{{ option.companies?.length ? ` — used by ${option.companies.join(', ')}` : '' }}
                     </option>
                   </select>
                 </div>
