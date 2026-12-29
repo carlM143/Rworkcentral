@@ -134,6 +134,7 @@ const handleExport = () => {
 
   const headers = [
     'Employee ID',
+    'Biometric ID',
     'Employee Name',
     'Department',
     'Date',
@@ -148,6 +149,7 @@ const handleExport = () => {
 
   const rows = logs.map(log => [
     log.employeeNumber,
+    log.biometricNo ?? '',
     log.employeeName,
     log.department,
     log.date,

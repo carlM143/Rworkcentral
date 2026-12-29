@@ -360,6 +360,20 @@ onMounted(() => {
             <AppSelect v-model="form.employmentType" :options="employmentTypeOptions" placeholder="Select employment type" />
             <small v-if="loadingEmploymentTypes" class="field-hint">Loading employment types...</small>
           </div>
+
+          <!-- BIOMETRIC ID: user ID enrolled in the biometric device -->
+          <div class="form-field">
+            <label class="field-label" for="employee-biometric-no">Biometric ID</label>
+            <AppInput
+              id="employee-biometric-no"
+              v-model="form.biometricNo"
+              placeholder="e.g. 25"
+              maxlength="50"
+            />
+            <small class="field-hint">
+              The user ID enrolled in the biometric device. Imported time logs are matched with this ID. Leave blank if not yet enrolled.
+            </small>
+          </div>
         </div>
 
         <!-- ORGANIZATION ASSIGNMENT -->

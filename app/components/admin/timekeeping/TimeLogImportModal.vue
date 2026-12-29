@@ -259,6 +259,10 @@ watch(
               break_out, break_in
             </p>
             <small>
+              emp_id = the employee's <b>Biometric ID</b> (device user ID) or Employee ID.
+              A column named biometric_no or bio_id also works.
+            </small>
+            <small>
               One attendance record per employee per work date.
               Time format: 24-hour HH:mm or 12-hour AM/PM.
             </small>

@@ -168,6 +168,7 @@ const loadEmployee = async () => {
 
       // EMPLOYMENT
       employeeNumber: textValue(data.emp_id),
+      biometricNo: textValue(data.biometric_no),
       dateHired: dateOnly(employment.date_hired),
       companyId,
       company: companyName,
@@ -402,6 +403,7 @@ const buildUpdatePayload = (values: EmployeeForm) => {
       birthday: values.birthDate,
       gender: values.gender,
       civil_status: values.civilStatus,
+      biometric_no: values.biometricNo?.trim() || null,
     },
     contact: {
       email: values.email.trim(),

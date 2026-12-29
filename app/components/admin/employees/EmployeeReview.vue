@@ -337,6 +337,13 @@ const finalDescription = computed(() => {
             </div>
 
             <div class="detail-item">
+              <span>Biometric ID</span>
+              <strong>
+                {{ form.biometricNo?.trim() || 'Not enrolled' }}
+              </strong>
+            </div>
+
+            <div class="detail-item">
               <span>Company</span>
               <strong>
                 {{ displayValue(form.company) }}

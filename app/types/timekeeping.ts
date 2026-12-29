@@ -40,6 +40,8 @@ export interface TimeLogRecord {
 
   employeeId: number
   employeeNumber: string
+  /** ID enrolled in the biometric device */
+  biometricNo?: string
   employeeName: string
 
   department: string

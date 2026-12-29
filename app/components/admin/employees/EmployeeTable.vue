@@ -28,6 +28,10 @@ const emptyTitle = computed(() =>
   props.mode === 'inactive' ? 'No inactive employees found' : 'No employees found',
 )
 
+// Employee ID column = the Biometric ID (device user ID). The HRIS ID (emp_id) shows on hover.
+const bioId = (employee: Employee): string | undefined =>
+  (employee as Employee & { biometricNo?: string }).biometricNo
+
 const getFullName = (employee: Employee): string =>
   [employee.firstName, employee.middleName, employee.lastName]
     .filter(Boolean)
@@ -60,8 +64,8 @@ const formatDate = (date?: string): string => {
       <table class="employee-table">
         <thead>
           <tr>
+            <th class="id-column">Employee ID</th>
             <th>Employee</th>
-            <th>Employee ID</th>
             <th>Email</th>
             <th>Department</th>
             <th>Position</th>
@@ -74,16 +78,17 @@ const formatDate = (date?: string): string => {
 
         <tbody>
           <tr v-for="employee in employees" :key="employee.id">
+            <td class="id-column" :title="`HRIS ID ${employee.employeeNumber}`">
+              <span v-if="bioId(employee)" class="employee-number">{{ bioId(employee) }}</span>
+              <span v-else class="no-bio">No Bio ID</span>
+            </td>
             <td>
               <div class="employee-cell">
-        
                 <div class="employee-info">
                   <strong>{{ getFullName(employee) }}</strong>
-      
                 </div>
               </div>
             </td>
-            <td><span class="employee-number">{{ employee.employeeNumber }}</span></td>
             <td><span class="employee-info">{{ employee.email }}</span></td>
             
             <td>{{ employee.department }}</td>
@@ -231,6 +236,19 @@ const formatDate = (date?: string): string => {
   color: var(--primary);
   font-size: var(--employee-row-font);
   font-weight: 650;
+}
+.id-column {
+  width: 120px;
+  white-space: nowrap;
+}
+.no-bio {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-card-soft);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
 }
 .action-column {
   width: 52px;

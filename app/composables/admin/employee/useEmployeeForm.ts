@@ -15,6 +15,7 @@ const createInitialForm = (): EmployeeForm => ({
   profilePhoto: null,
 
   employeeNumber: '',
+  biometricNo: '',
   dateHired: '',
   companyId: null,
   company: '',

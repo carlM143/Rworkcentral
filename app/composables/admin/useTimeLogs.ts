@@ -8,6 +8,7 @@ interface ApiTimeLog {
   id: number
   employee_id: number
   employee_number: string | null
+  biometric_no?: string | null
   employee_name: string | null
   department: string | null
   work_date: string | null
@@ -135,6 +136,8 @@ export const useTimeLogs = () => {
         record.employee_number ||
         `EMP-${String(record.employee_id).padStart(3, '0')}`,
 
+      biometricNo: record.biometric_no || undefined,
+
       employeeName:
         record.employee_name ||
         'Unknown Employee',
@@ -261,6 +264,7 @@ export const useTimeLogs = () => {
     const searchableText = [
       log.employeeName,
       log.employeeNumber,
+      log.biometricNo,
       log.department,
     ]
       .map(value => String(value ?? '').toLowerCase())

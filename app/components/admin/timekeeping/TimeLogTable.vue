@@ -1,4 +1,3 @@
-
 <script setup lang="ts">
 import { Clock3, Users } from 'lucide-vue-next'
 import type { TimeLogRecord } from '~/types/timekeeping'
@@ -70,8 +69,13 @@ const statusClass = (status: string) => {
 
             <div class="employee-details">
               <strong>{{ log.employeeName }}</strong>
-              <small>
-                {{ log.employeeNumber }} · {{ log.department }}
+              <small :title="`Employee ID ${log.employeeNumber}`">
+                <span
+                  class="bio-id"
+                  :class="{ missing: !log.biometricNo }"
+                  :title="log.biometricNo ? 'Biometric ID (device user ID)' : 'No Biometric ID yet: set it in Edit Employee'"
+                >{{ log.biometricNo || 'No Bio ID' }}</span>
+                · {{ log.department }}
               </small>
             </div>
           </div>
@@ -217,4 +221,6 @@ const statusClass = (status: string) => {
   background: var(--purple-soft);
   color: var(--purple);
 }
+.bio-id{display:inline-block;margin:0 2px 0 0;padding:0 6px;border-radius:999px;background:var(--primary-soft);color:var(--primary);font-weight:600;line-height:16px}
+.bio-id.missing{background:var(--bg-card-soft, rgba(148,163,184,.14));color:var(--text-muted)}
 </style>

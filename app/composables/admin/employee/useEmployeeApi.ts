@@ -39,6 +39,7 @@ const buildEmployeePayload = (form: EmployeeForm): FormData => {
   appendText(payload, 'employee[birthday]', form.birthDate)
   appendText(payload, 'employee[gender]', form.gender)
   appendText(payload, 'employee[civil_status]', form.civilStatus)
+  if (form.biometricNo?.trim()) appendText(payload, 'employee[biometric_no]', form.biometricNo)
 
   if (form.profilePhoto instanceof File) {
     payload.append('employee[profile_photo]', form.profilePhoto)

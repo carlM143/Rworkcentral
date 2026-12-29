@@ -8,6 +8,8 @@ interface WorkScheduleDayRecord {
 interface EmployeeIndexRecord {
   id: number
   emp_id: number | string
+  /** user ID enrolled in the biometric device */
+  biometric_no?: string | null
   firstname: string
   middlename?: string | null
   lastname: string
@@ -82,7 +84,7 @@ const mapEmployeeRecord = (record: EmployeeIndexRecord): Employee => {
   })[0]
   const isActive = isActiveValue(record.status)
 
-  return {
+  const mapped: Employee = {
     id: record.id,
     employeeNumber: String(record.emp_id),
     firstName: record.firstname,
@@ -112,6 +114,9 @@ const mapEmployeeRecord = (record: EmployeeIndexRecord): Employee => {
     // Uses updated_at as requested; this is the LAST edit, not a permanent deactivation timestamp.
     inactiveDate: !isActive ? dateOnly(record.updated_at) || undefined : undefined,
   }
+
+  // Biometric ID is shown as the Employee ID in the directory (emp_id stays the internal ID)
+  return Object.assign(mapped, { biometricNo: record.biometric_no?.trim() || undefined })
 }
 
 /**
@@ -365,6 +370,7 @@ export const useEmployees = (
         !keyword ||
         fullName.includes(keyword) ||
         employee.employeeNumber.toLowerCase().includes(keyword) ||
+        String((employee as Employee & { biometricNo?: string }).biometricNo ?? '').toLowerCase().includes(keyword) ||
         employee.email.toLowerCase().includes(keyword)
 
       const matchesStatus =
@@ -491,5 +497,3 @@ export const useEmployees = (
     getEmployeeById,
   }
 }
-
-

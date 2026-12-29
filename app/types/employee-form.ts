@@ -23,6 +23,8 @@ export interface EmployeeForm {
 
   // EMPLOYMENT
   employeeNumber: string
+  /** User ID enrolled in the biometric device (optional, unique) */
+  biometricNo: string
   dateHired: string
   // Company drives the location, department and position dropdowns.
   // It is sent as employment.company_id but stored through the department.
